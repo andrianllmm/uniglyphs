@@ -44,7 +44,8 @@ export function Toolbar({
   className?: string;
 }) {
   const { style, toolbarData, styleSelection, isListActive } = useToolbar();
-  const { hidden, sticky, setHidden, setSticky } = useToolbarState();
+  const { hidden, sticky, setHidden, setSticky, visible, focusTextbox } =
+    useToolbarState();
 
   return (
     <div
@@ -204,6 +205,12 @@ export function Toolbar({
             <DropdownMenuContent
               portalContainer={portalContainer}
               className="z-[999999999] text-[14px] gap-[4px]"
+              onCloseAutoFocus={(event) => {
+                // After Hide, the options button is gone and can't take focus
+                if (visible) return;
+                event.preventDefault();
+                focusTextbox();
+              }}
             >
               <DropdownMenuItem
                 className="text-[14px]"

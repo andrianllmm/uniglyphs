@@ -16,6 +16,7 @@ import {
   getAlignToolbarPos,
 } from "./toolbarPosition";
 import { TextboxElement } from "../../lib/textboxState";
+import { useShowOnSelection } from "./useShowOnSelection";
 
 const TOOLBAR_HIDDEN_KEY = "toolbar-hidden";
 const TOOLBAR_STICKY_KEY = "toolbar-sticky";
@@ -28,6 +29,8 @@ export type ToolbarStateContextType = {
   setHidden: (hidden: boolean) => void;
   sticky: boolean;
   setSticky: (sticky: boolean) => void;
+  visible: boolean;
+  focusTextbox: () => void;
 };
 
 const ToolbarStateContext = createContext<ToolbarStateContextType | undefined>(
@@ -48,23 +51,39 @@ type Props = {
   children: React.ReactNode;
   textboxRef: React.RefObject<TextboxElement | null>;
   offset?: number;
+  /** Show the toolbar only while text is highlighted (or when stuck) */
+  showOnSelection?: boolean;
 };
 
 export function ToolbarStateProvider({
   children,
   textboxRef,
   offset = DEFAULT_TOOLBAR_OFFSET,
+  showOnSelection = false,
 }: Props) {
   const toolbarRef = useRef<HTMLDivElement | null>(null);
 
   const [toolbarReady, setToolbarReady] = useState(false);
   const [toolbarPos, setToolbarPos] = useState({ top: 0, left: 0 });
 
-  const [hidden, setHidden] = useState(false);
+  const [savedHidden, setHidden] = useState(false);
   const [sticky, setSticky] = useState(false);
+
+  const { open, show, hide } = useShowOnSelection({
+    enabled: showOnSelection,
+    textboxRef,
+    toolbarRef,
+  });
+  // `hidden` shrinks the toolbar to a button, which showOnSelection doesn't use
+  const hidden = !showOnSelection && savedHidden;
+  const visible = !showOnSelection || sticky || open;
 
   const handleHiddenChange = (hidden: boolean) => {
     if (hidden && sticky) setSticky(false);
+    if (showOnSelection) {
+      if (hidden) hide();
+      return;
+    }
     setHidden(hidden);
   };
 
@@ -99,8 +118,8 @@ export function ToolbarStateProvider({
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(TOOLBAR_HIDDEN_KEY, hidden.toString());
-  }, [hidden]);
+    localStorage.setItem(TOOLBAR_HIDDEN_KEY, savedHidden.toString());
+  }, [savedHidden]);
 
   useEffect(() => {
     localStorage.setItem(TOOLBAR_STICKY_KEY, sticky.toString());
@@ -138,6 +157,37 @@ export function ToolbarStateProvider({
     };
   }, [updateCaretPosDebounced, offset]);
 
+  // The toolbar can only be measured once it's visible
+  useEffect(() => {
+    if (visible) updateCaretPos();
+  }, [visible, updateCaretPos]);
+
+  // Alt+Shift+U shows or hides the toolbar from the textbox
+  useEffect(() => {
+    if (!showOnSelection) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      // event.code, since Alt can remap event.key to a symbol on macOS
+      if (event.code !== "KeyU" || !event.altKey || !event.shiftKey) return;
+      if (event.ctrlKey || event.metaKey) return;
+      if (document.activeElement !== textboxRef.current) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      if (visible) {
+        setSticky(false);
+        hide();
+      } else {
+        show();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
+    };
+  }, [showOnSelection, visible, textboxRef, show, hide]);
+
   return (
     <ToolbarStateContext.Provider
       value={{
@@ -148,12 +198,18 @@ export function ToolbarStateProvider({
         setHidden: handleHiddenChange,
         sticky,
         setSticky: handleStickyChange,
+        visible,
+        focusTextbox: () => textboxRef.current?.focus(),
       }}
     >
       {toolbarReady && (
         <div
           ref={toolbarRef}
-          className="bg-transparent absolute z-[999999998] transition-all duration-300"
+          // Hidden with CSS, since unmounting would also remove the hotkeys
+          className={cn(
+            "bg-transparent absolute z-[999999998] transition-all duration-300",
+            !visible && "hidden",
+          )}
           tabIndex={0}
           style={{
             top: `${toolbarPos.top}px`,
