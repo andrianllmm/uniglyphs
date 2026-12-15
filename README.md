@@ -62,8 +62,7 @@ styling sticks no matter where you paste it.
 
 ### Features
 
-- **Inline/floating Toolbar**: pops up when you click on a text box and stays
-  near your cursor while you type.
+- **Inline/floating Toolbar**: pops up next to your text when you highlight it.
 - **Popup Editor**: opens in a small window for editing when the inline toolbar
   isn't available.
 - **Full-page Editor**: a web-based editor for longer posts, drafts, or when you
@@ -74,6 +73,8 @@ styling sticks no matter where you paste it.
   supports different Unicode characters.
 - **Keyboard Shortcuts**: use familiar keys like <kbd>Ctrl</kbd>+<kbd>B</kbd>
   for bold or <kbd>Ctrl</kbd>+<kbd>I</kbd> for italic to format text faster.
+  Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd> in a text box to show or
+  hide the inline toolbar.
 - **Persistent State**: keeps your text and settings, so you can pick up where
   you left off even if you close the tab.
 
@@ -97,8 +98,7 @@ styling sticks no matter where you paste it.
 
 1. Visit a supported site (e.g., Facebook) (see
    [supported sites](/apps/web-extension/utils/matches.ts)).
-2. Click any text box (like when posting) to show the toolbar following the
-   caret.
+2. Highlight text in any text box (like when posting) to show the toolbar.
    > ⚠️ If the toolbar behaves strangely, the site may be using input components
    > that aren’t fully supported. Use the popup instead.
 3. Open the extension popup to use the editor and then copy the text.
