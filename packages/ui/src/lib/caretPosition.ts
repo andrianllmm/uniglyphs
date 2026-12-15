@@ -149,9 +149,9 @@ export function getPosInContentEditable(
 
   const containerRect = element.getBoundingClientRect();
 
-  // Calculate caret position relative to element plus page scroll
-  const top = rect.top - containerRect.top + window.scrollY;
-  const left = rect.left - containerRect.left + window.scrollX;
+  // Calculate caret position relative to element
+  const top = rect.top - containerRect.top;
+  const left = rect.left - containerRect.left;
 
   return { top, left };
 }
