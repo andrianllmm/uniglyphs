@@ -15,7 +15,7 @@ export function getToolbarPos(
   if (!textbox) return { top: 0, left: 0 };
 
   const coords = getCaretPos(textbox);
-  if (!coords || (coords.left === 0 && coords.top === 0)) {
+  if (!coords) {
     return getAlignToolbarPos(toolbar, fallback_alignment, offset);
   }
 
