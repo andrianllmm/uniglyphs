@@ -17,7 +17,8 @@ function getHighlightKey(textbox: TextboxElement): string | null {
   if (
     !selection ||
     selection.isCollapsed ||
-    !textbox.contains(selection.anchorNode)
+    !textbox.contains(selection.anchorNode) ||
+    !textbox.contains(selection.focusNode)
   )
     return null;
   return `${selection.anchorOffset}:${selection.focusOffset}:${selection.toString()}`;
@@ -84,29 +85,33 @@ export function useShowOnSelection({
 
   const updateDebounced = useDebouncedCallback(update, 10);
 
-  const show = () => {
+  const show = useCallback(() => {
     shownManually.current = true;
     dismissed.current = null;
     setOpen(true);
-  };
+  }, []);
 
-  const hide = () => {
+  const hide = useCallback(() => {
     const textbox = textboxRef.current;
     shownManually.current = false;
     setOpen(false);
     const highlight = textbox && getHighlightKey(textbox);
     dismissed.current = highlight ? { textbox, highlight } : null;
-  };
+  }, [textboxRef]);
 
   useEffect(() => {
     if (!enabled) return;
 
-    const handlePointerDown = () => {
-      isPointerDown.current = true;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.button === 0) isPointerDown.current = true;
     };
     const handlePointerUp = () => {
       isPointerDown.current = false;
       updateDebounced();
+    };
+    // The release may never arrive if the window loses focus mid-press
+    const handleBlur = () => {
+      isPointerDown.current = false;
     };
 
     updateDebounced();
@@ -115,12 +120,14 @@ export function useShowOnSelection({
     window.addEventListener("pointerdown", handlePointerDown, true);
     window.addEventListener("pointerup", handlePointerUp, true);
     window.addEventListener("pointercancel", handlePointerUp, true);
+    window.addEventListener("blur", handleBlur);
 
     return () => {
       events.forEach((e) => document.removeEventListener(e, updateDebounced));
       window.removeEventListener("pointerdown", handlePointerDown, true);
       window.removeEventListener("pointerup", handlePointerUp, true);
       window.removeEventListener("pointercancel", handlePointerUp, true);
+      window.removeEventListener("blur", handleBlur);
     };
   }, [enabled, updateDebounced]);
 

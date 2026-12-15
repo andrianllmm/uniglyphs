@@ -29,7 +29,7 @@ export type ToolbarStateContextType = {
   setHidden: (hidden: boolean) => void;
   sticky: boolean;
   setSticky: (sticky: boolean) => void;
-  visible: boolean;
+  showOnSelection: boolean;
   focusTextbox: () => void;
 };
 
@@ -162,7 +162,7 @@ export function ToolbarStateProvider({
     if (visible) updateCaretPos();
   }, [visible, updateCaretPos]);
 
-  // Alt+Shift+U shows or hides the toolbar from the textbox
+  // Alt+Shift+U shows or hides the toolbar from the textbox or the toolbar
   useEffect(() => {
     if (!showOnSelection) return;
 
@@ -170,13 +170,19 @@ export function ToolbarStateProvider({
       // event.code, since Alt can remap event.key to a symbol on macOS
       if (event.code !== "KeyU" || !event.altKey || !event.shiftKey) return;
       if (event.ctrlKey || event.metaKey) return;
-      if (document.activeElement !== textboxRef.current) return;
+
+      const textbox = textboxRef.current;
+      const toolbar = toolbarRef.current;
+      const root = toolbar?.getRootNode() as Document | ShadowRoot | undefined;
+      const inToolbar = !!toolbar?.contains(root?.activeElement ?? null);
+      if (!inToolbar && document.activeElement !== textbox) return;
 
       event.preventDefault();
       event.stopPropagation();
       if (visible) {
         setSticky(false);
         hide();
+        if (inToolbar) textbox?.focus();
       } else {
         show();
       }
@@ -198,7 +204,7 @@ export function ToolbarStateProvider({
         setHidden: handleHiddenChange,
         sticky,
         setSticky: handleStickyChange,
-        visible,
+        showOnSelection,
         focusTextbox: () => textboxRef.current?.focus(),
       }}
     >
