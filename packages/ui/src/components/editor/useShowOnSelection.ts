@@ -51,7 +51,10 @@ export function useShowOnSelection({
   // Opened by show(), so it stays open with nothing highlighted
   const shownManually = useRef(false);
   // The highlight that hide() was called on, so that same one doesn't reopen it
-  const dismissedHighlight = useRef<string | null>(null);
+  const dismissed = useRef<{
+    textbox: TextboxElement;
+    highlight: string;
+  } | null>(null);
   const isPointerDown = useRef(false);
 
   const update = useCallback(() => {
@@ -66,12 +69,15 @@ export function useShowOnSelection({
 
     const highlight = getHighlightKey(textbox);
     if (highlight === null) {
-      dismissedHighlight.current = null;
+      dismissed.current = null;
       setOpen(shownManually.current);
-    } else if (highlight !== dismissedHighlight.current) {
+    } else if (
+      textbox !== dismissed.current?.textbox ||
+      highlight !== dismissed.current.highlight
+    ) {
       // Wait for the drag to end, or the toolbar would get in its way
       if (isPointerDown.current) return;
-      dismissedHighlight.current = null;
+      dismissed.current = null;
       setOpen(true);
     }
   }, [textboxRef, toolbarRef]);
@@ -80,7 +86,7 @@ export function useShowOnSelection({
 
   const show = () => {
     shownManually.current = true;
-    dismissedHighlight.current = null;
+    dismissed.current = null;
     setOpen(true);
   };
 
@@ -88,7 +94,8 @@ export function useShowOnSelection({
     const textbox = textboxRef.current;
     shownManually.current = false;
     setOpen(false);
-    dismissedHighlight.current = textbox ? getHighlightKey(textbox) : null;
+    const highlight = textbox && getHighlightKey(textbox);
+    dismissed.current = highlight ? { textbox, highlight } : null;
   };
 
   useEffect(() => {
