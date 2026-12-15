@@ -30,13 +30,15 @@ export function getToolbarPos(
 
   newTop = Math.min(
     newTop,
-    window.innerHeight -
+    window.scrollY +
+      window.innerHeight -
       (toolbar?.offsetHeight || TOOLBAR_FALLBACK_HEIGHT) -
       offset,
   );
   newLeft = Math.min(
     newLeft,
-    window.innerWidth -
+    window.scrollX +
+      window.innerWidth -
       (toolbar?.offsetWidth || TOOLBAR_FALLBACK_WIDTH) -
       offset,
   );
