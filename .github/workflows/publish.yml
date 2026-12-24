@@ -49,15 +49,17 @@ jobs:
           TAG: ${{ inputs.tag }}
           DRY_RUN: ${{ inputs.dry-run || false }}
           CHROME_EXTENSION_ID: hcnbmicjiggmklnmkpljeomkmagigkbc
-          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
-          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
-          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          CHROME_API_VERSION: v2
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL: ${{ secrets.CHROME_SERVICE_ACCOUNT_CLIENT_EMAIL }}
+          CHROME_SERVICE_ACCOUNT_PRIVATE_KEY: ${{ secrets.CHROME_SERVICE_ACCOUNT_PRIVATE_KEY }}
           FIREFOX_EXTENSION_ID: "{054bcffe-9644-470b-82fe-640f762a322d}"
           FIREFOX_JWT_ISSUER: ${{ secrets.FIREFOX_JWT_ISSUER }}
           FIREFOX_JWT_SECRET: ${{ secrets.FIREFOX_JWT_SECRET }}
         run: |
           zip=".output/uniglyphs-${TAG#v}"
-          pnpm wxt submit \
+          # Not `wxt submit`, which uses the Chrome Web Store's old v1 API
+          pnpm publish-extension \
             --chrome-zip "$zip-chrome.zip" \
             --firefox-zip "$zip-firefox.zip" \
             --firefox-sources-zip "$zip-sources.zip" \
