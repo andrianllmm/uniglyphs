@@ -30,7 +30,10 @@ export const metadata: Metadata = {
   ],
   creator: "Andrian Lloyd Maagma",
   verification: {
-    google: "OLTB6tZCygn9YxrUbII3TsDDnmCXnC3YZa2xmwWXjRU",
+    google: [
+      "OLTB6tZCygn9YxrUbII3TsDDnmCXnC3YZa2xmwWXjRU", // uniglyphs.vercel.app
+      "_LUCKYOX3h9XfRDftfsuhbPvJtw-r-BWuEsYm7QoPkE", // uniglyphs.andrianllmm.dev
+    ],
   },
 };
 
