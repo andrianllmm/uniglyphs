@@ -36,3 +36,10 @@ jobs:
           generate_release_notes: true
           files: |
             apps/web-extension/.output/*.zip
+
+  publish:
+    needs: release
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit
