@@ -68,6 +68,8 @@ sharing UI/logic through `packages/ui`.
 - A Husky `pre-commit` hook runs `lint-staged` (Prettier on staged
   `*.{js,ts,jsx,tsx}`). Don't bypass with `--no-verify` to "fix" formatting
   failures; fix the formatting instead.
-- Each app has its own `lint` script (ESLint, `--max-warnings 0`).
-  The extension also has a standalone
-  `typecheck` script (`tsc --noEmit`) since WXT doesn't type-check on save.
+- Each app and `packages/ui` has its own `lint` (ESLint, `--max-warnings 0`)
+  and `typecheck` (`tsc --noEmit`) script. Run both with
+  `pnpm turbo lint typecheck`; WXT doesn't type-check on save.
+- CI (`.github/workflows/ci.yml`) runs lint, type checks, and the Chrome and
+  Firefox extension builds on PRs and pushes to `main`.
