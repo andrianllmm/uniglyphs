@@ -1,0 +1,64 @@
+name: Publish
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to submit, e.g. v0.2.4
+        type: string
+        required: true
+      dry-run:
+        description: Only check the store credentials
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  stores:
+    runs-on: ubuntu-latest
+    # Holds the store secrets and requires approval before the job starts
+    environment: stores
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Download release zips
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release download "$TAG" --pattern "*.zip" --dir apps/web-extension/.output
+
+      - name: Submit to stores
+        working-directory: apps/web-extension
+        env:
+          TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry-run || false }}
+          CHROME_EXTENSION_ID: hcnbmicjiggmklnmkpljeomkmagigkbc
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          FIREFOX_EXTENSION_ID: "{054bcffe-9644-470b-82fe-640f762a322d}"
+          FIREFOX_JWT_ISSUER: ${{ secrets.FIREFOX_JWT_ISSUER }}
+          FIREFOX_JWT_SECRET: ${{ secrets.FIREFOX_JWT_SECRET }}
+        run: |
+          zip=".output/uniglyphs-${TAG#v}"
+          pnpm wxt submit \
+            --chrome-zip "$zip-chrome.zip" \
+            --firefox-zip "$zip-firefox.zip" \
+            --firefox-sources-zip "$zip-sources.zip" \
+            $([ "$DRY_RUN" = true ] && echo --dry-run)
