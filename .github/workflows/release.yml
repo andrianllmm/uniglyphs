@@ -24,7 +24,10 @@ jobs:
 
       - name: Build & zip extensions
         working-directory: apps/web-extension
+        env:
+          WXT_UNIGLYPHS_WEBSITE_URL: ${{ vars.WXT_UNIGLYPHS_WEBSITE_URL }}
         run: |
+          : "${WXT_UNIGLYPHS_WEBSITE_URL:?Set it in the GitHub Actions variables}"
           pnpm zip
           pnpm zip:firefox
 
