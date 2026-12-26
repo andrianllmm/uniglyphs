@@ -63,7 +63,8 @@ const toolsInfo = [
   {
     name: "Hide",
     icon: <EyeOffIcon />,
-    description: "Hide the toolbar in the corner",
+    description:
+      "Hide the toolbar until you highlight text again (in the editor, it moves to the corner)",
     hotkey: "",
   },
 ];

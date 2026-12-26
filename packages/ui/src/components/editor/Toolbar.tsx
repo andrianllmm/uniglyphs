@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { cn } from "@workspace/ui/lib/utils";
 import {
   applyTextStyles,
@@ -44,7 +45,15 @@ export function Toolbar({
   className?: string;
 }) {
   const { style, toolbarData, styleSelection, isListActive } = useToolbar();
-  const { hidden, sticky, setHidden, setSticky } = useToolbarState();
+  const {
+    hidden,
+    sticky,
+    setHidden,
+    setSticky,
+    showOnSelection,
+    focusTextbox,
+  } = useToolbarState();
+  const isHiding = useRef(false);
 
   return (
     <div
@@ -204,6 +213,13 @@ export function Toolbar({
             <DropdownMenuContent
               portalContainer={portalContainer}
               className="z-[999999999] text-[14px] gap-[4px]"
+              onCloseAutoFocus={(event) => {
+                // After Hide, the options button is gone and can't take focus
+                if (!showOnSelection || !isHiding.current) return;
+                isHiding.current = false;
+                event.preventDefault();
+                focusTextbox();
+              }}
             >
               <DropdownMenuItem
                 className="text-[14px]"
@@ -222,7 +238,10 @@ export function Toolbar({
               </DropdownMenuItem>
               <DropdownMenuItem
                 className="text-[14px]"
-                onSelect={() => setTimeout(() => setHidden(true), 10)}
+                onSelect={() => {
+                  isHiding.current = true;
+                  setTimeout(() => setHidden(true), 10);
+                }}
               >
                 <EyeOffIcon style={{ width: "16px", height: "16px" }} /> Hide
               </DropdownMenuItem>

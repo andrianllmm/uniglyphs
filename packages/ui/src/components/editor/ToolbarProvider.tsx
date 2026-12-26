@@ -17,6 +17,7 @@ import {
   ListStyle,
 } from "@workspace/ui/lib/textTools/textList";
 import { getToolbarData, ToolbarData } from "./toolsData";
+import { useToolbarState } from "./ToolbarStateProvider";
 import {
   getTextboxState,
   TextboxElement,
@@ -106,6 +107,7 @@ type Props = {
 };
 
 export function ToolbarProvider({ children, textboxRef, onInsertText }: Props) {
+  const { keepDismissed } = useToolbarState();
   const [style, setStyle] = useState<TextStyle>({
     family: "serif",
     bold: false,
@@ -152,10 +154,12 @@ export function ToolbarProvider({ children, textboxRef, onInsertText }: Props) {
 
     insertTextboxValue(textbox, text);
     updateTextboxSelection(textbox, start, end); // sync, to avoid a stale wide selection
+    keepDismissed(); // sync too, since a pending update may run before the timeout
 
     setTimeout(() => {
       updateTextboxSelection(textbox, start, end);
       textbox.focus();
+      keepDismissed();
     }, 0);
 
     if (onInsertText) onInsertText(text);
@@ -369,6 +373,7 @@ export function ToolbarProvider({ children, textboxRef, onInsertText }: Props) {
 
       updateTextboxSelection(textbox, finalStart, finalEnd); // sync, to avoid a stale wide selection
       textbox.focus();
+      keepDismissed();
 
       setLine(targetLinesReflowed.join("\n"));
     };
@@ -378,7 +383,7 @@ export function ToolbarProvider({ children, textboxRef, onInsertText }: Props) {
     return () => {
       window.removeEventListener("keydown", handleTabKey, { capture: true });
     };
-  }, [textboxRef]);
+  }, [textboxRef, keepDismissed]);
 
   // Enter on a list line continues the list, or exits it if the item is empty
   useEffect(() => {

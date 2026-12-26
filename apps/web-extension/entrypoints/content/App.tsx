@@ -32,7 +32,7 @@ export function App({ portalContainer }: { portalContainer: HTMLElement }) {
 
   return (
     <Providers>
-      <ToolbarStateProvider textboxRef={textboxRef}>
+      <ToolbarStateProvider textboxRef={textboxRef} showOnSelection>
         <ToolbarProvider textboxRef={textboxRef}>
           <Toolbar portalContainer={portalContainer} />
         </ToolbarProvider>
