@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Providers } from "@/components/providers";
+import { useToolbarSettings } from "@/utils/settings";
 import {
   isContentEditable,
   isTextInput,
@@ -12,6 +13,7 @@ import { ToolbarStateProvider } from "@workspace/ui/components/editor/ToolbarSta
 export function App({ portalContainer }: { portalContainer: HTMLElement }) {
   const textboxRef = useRef<TextboxElement | null>(null);
   const [isActive, setIsActive] = useState(false);
+  const settings = useToolbarSettings();
 
   useEffect(() => {
     const handleFocus = (event: FocusEvent) => {
@@ -28,15 +30,15 @@ export function App({ portalContainer }: { portalContainer: HTMLElement }) {
     };
   }, []);
 
-  if (!isActive) return null;
+  if (!isActive || !settings) return null;
 
   return (
     <Providers>
       <ToolbarStateProvider
         textboxRef={textboxRef}
-        showOnSelection
-        showButton={false}
-        toggleHotkey="Alt+Shift+KeyU"
+        showOnSelection={settings.showOn === "highlight"}
+        showButton={settings.showButton}
+        toggleHotkey={settings.hotkey}
       >
         <ToolbarProvider textboxRef={textboxRef}>
           <Toolbar portalContainer={portalContainer} />

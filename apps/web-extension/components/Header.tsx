@@ -1,8 +1,8 @@
 import { FontSelect } from "@workspace/ui/components/font-select";
 import { Button } from "@workspace/ui/components/button";
-import { FileTextIcon } from "lucide-react";
+import { FileTextIcon, SettingsIcon } from "lucide-react";
 
-export function Header() {
+export function Header({ onOpenSettings }: { onOpenSettings: () => void }) {
   return (
     <header className="flex sticky top-0 z-50 h-10 w-full items-center border-b-2 border-dotted bg-background/80 backdrop-blur-lg animate-in slide-in-from-top fade-in duration-300">
       <div className="w-full p-4 flex items-center justify-between gap-2">
@@ -54,6 +54,16 @@ export function Header() {
           </Button>
 
           <FontSelect className="p-1 w-fit! h-fit!" />
+
+          <Button
+            variant="ghost"
+            size="icon"
+            className="p-1 w-fit! h-fit!"
+            title="Settings"
+            onClick={onOpenSettings}
+          >
+            <SettingsIcon />
+          </Button>
         </div>
       </div>
     </header>
