@@ -19,8 +19,14 @@ const CHAR_CODE = {
   nine: 0x39,
 } as const;
 
-// Regex to match combining marks (accents, diacritics)
-const COMBINING_MARKS = /[\u0300-\u036f]/g;
+// Regex to match a combining mark (accents, diacritics)
+const COMBINING_MARK = /[\u0300-\u036f]/;
+
+// Regex to match only the marks added by text decorations
+const DECORATION_MARKS = new RegExp(
+  `[${String.fromCodePoint(...Object.values(decorationOffsets))}]`,
+  "g",
+);
 
 export type TextStyle = {
   family: FontFamily;
@@ -53,10 +59,18 @@ export function applyTextStyles(text: string, style: TextStyle): string {
 
   const result: string[] = [];
 
-  for (const char of text) {
+  for (const fullChar of text) {
+    // An accent with no precomposed letter; its letter is already decorated
+    if (COMBINING_MARK.test(fullChar)) {
+      result.push(fullChar);
+      continue;
+    }
+
+    // Split off accents, since styled letters have no accented variants
+    const [char = fullChar, ...accents] = fullChar.normalize("NFD");
     const code = char.codePointAt(0);
     if (!code) {
-      result.push(char);
+      result.push(fullChar);
       continue;
     }
 
@@ -86,7 +100,11 @@ export function applyTextStyles(text: string, style: TextStyle): string {
     }
 
     // Append combining marks
-    result.push(transformed + marks);
+    result.push(
+      transformed === char
+        ? fullChar + marks
+        : transformed + accents.join("") + marks,
+    );
   }
 
   return result.join("");
@@ -146,11 +164,11 @@ export function inferTextStyles(text: string): TextStyle {
 
 /**
  * Removes all applied text styles by reversing style offsets and
- * stripping decoration combining marks and diacritics.
+ * stripping decoration combining marks. Accents are kept.
  */
 export function stripTextStyles(text: string): string {
-  // Normalize text and remove combining marks (diacritics)
-  text = text.normalize("NFKC").normalize("NFD").replace(COMBINING_MARKS, "");
+  // Remove decorations first, so NFKC can rejoin letters with their accents
+  text = text.replace(DECORATION_MARKS, "").normalize("NFKC");
 
   const { family, bold, italic } = inferTextStyles(text);
   const variant = getFontVariantKey(bold, italic);
