@@ -1,8 +1,8 @@
 import {
   textDecorations,
-  FontFamily,
-  FontVariant,
-  TextDecoration,
+  type FontFamily,
+  type FontVariant,
+  type TextDecoration,
 } from "@workspace/ui/lib/textTools/textStyle/styles";
 import {
   decorationOffsets,
