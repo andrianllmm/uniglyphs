@@ -181,6 +181,7 @@ export function ToolbarStateProvider({
 
       event.preventDefault();
       event.stopPropagation();
+      if (event.repeat) return; // Holding it down would keep toggling
       if (visible) {
         setSticky(false);
         hide();
