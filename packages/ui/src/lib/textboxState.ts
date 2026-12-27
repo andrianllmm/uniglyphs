@@ -57,7 +57,13 @@ export function getTextboxState(textbox: TextboxElement): TextboxState {
     state.text = fullText;
 
     const selection = window.getSelection();
-    if (!selection || selection.rangeCount === 0) {
+    // The page's selection can also be outside this textbox
+    if (
+      !selection ||
+      selection.rangeCount === 0 ||
+      !textbox.contains(selection.anchorNode) ||
+      !textbox.contains(selection.focusNode)
+    ) {
       state.selectionStart = 0;
       state.selectionEnd = 0;
     } else {
@@ -264,6 +270,8 @@ function getNodeOffset(
   nodeOffset: number,
 ): number {
   let totalOffset = 0;
+  const boundary = document.createRange();
+  boundary.setStart(node, nodeOffset);
 
   // Create a walker that traverses text nodes and <br> elements
   const walker = document.createTreeWalker(
@@ -290,6 +298,8 @@ function getNodeOffset(
     if (curr === node) {
       return totalOffset + nodeOffset;
     }
+    // The target can be an element (Firefox's Ctrl+A), which the walker never visits
+    if (boundary.comparePoint(curr, 0) > 0) return totalOffset;
 
     // Add the length of the text node to the total offset
     if (curr.nodeType === Node.TEXT_NODE) {
