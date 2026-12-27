@@ -121,13 +121,16 @@ export function getPosInContentEditable(
   // Ignore if the caret is not inside the target element
   if (!element.contains(range.startContainer)) return null;
 
+  // Measure before collapsing, since Firefox can't measure a caret whose container is an element
+  const selectionRect = range.getClientRects()[0];
+
   // Moves the selection to a single point at the start (caret position)
   range.collapse(true);
 
   // Get caret and container rect (object with position and size relative to viewport)
-  let rect = range.getBoundingClientRect();
+  let rect = selectionRect ?? range.getBoundingClientRect();
 
-  if (rect.left === 0 && rect.top === 0) {
+  if (!selectionRect && rect.left === 0 && rect.top === 0) {
     // Insert temporary span at caret position
     const tempSpan = document.createElement("span");
     // Zero-width non-breaking space character, ensures span has width
