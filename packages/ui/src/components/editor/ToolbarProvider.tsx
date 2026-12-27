@@ -179,7 +179,9 @@ export function ToolbarProvider({ children, textboxRef, onInsertText }: Props) {
 
     const { selection } = getTextboxState(textbox);
     const styledSelection = applyTextStyles(selection, newStyle);
-    insertText(styledSelection);
+    // Reinserting unchanged text could still alter the editor, e.g. an empty paragraph
+    if (styledSelection === selection) textbox.focus();
+    else insertText(styledSelection);
 
     setStyle(newStyle);
   };
