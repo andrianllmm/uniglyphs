@@ -15,6 +15,7 @@ import {
   getToolbarPos,
   getAlignToolbarPos,
 } from "./toolbarPosition";
+import { getHotkey } from "../../lib/hotkey";
 import { TextboxElement } from "../../lib/textboxState";
 import { useShowOnSelection } from "./useShowOnSelection";
 
@@ -29,7 +30,7 @@ export type ToolbarStateContextType = {
   setHidden: (hidden: boolean) => void;
   sticky: boolean;
   setSticky: (sticky: boolean) => void;
-  showOnSelection: boolean;
+  toggleHotkey?: string;
   focusTextbox: () => void;
   /** Keeps a dismissed highlight dismissed after its text is reformatted */
   keepDismissed: () => void;
@@ -55,6 +56,10 @@ type Props = {
   offset?: number;
   /** Show the toolbar only while text is highlighted (or when stuck) */
   showOnSelection?: boolean;
+  /** Shrink the toolbar to a button when it's hidden, instead of removing it */
+  showButton?: boolean;
+  /** Shows or hides the toolbar, in the format returned by getHotkey */
+  toggleHotkey?: string;
 };
 
 export function ToolbarStateProvider({
@@ -62,6 +67,8 @@ export function ToolbarStateProvider({
   textboxRef,
   offset = DEFAULT_TOOLBAR_OFFSET,
   showOnSelection = false,
+  showButton = true,
+  toggleHotkey,
 }: Props) {
   const toolbarRef = useRef<HTMLDivElement | null>(null);
 
@@ -76,21 +83,30 @@ export function ToolbarStateProvider({
     textboxRef,
     toolbarRef,
   });
-  // `hidden` shrinks the toolbar to a button, which showOnSelection doesn't use
-  const hidden = !showOnSelection && savedHidden;
-  const visible = !showOnSelection || sticky || open;
+  const expanded = showOnSelection ? sticky || open : !savedHidden;
+  // `hidden` shrinks the toolbar to a button
+  const hidden = !expanded && showButton;
+  const visible = expanded || showButton;
 
-  const handleHiddenChange = (hidden: boolean) => {
-    if (hidden && sticky) setSticky(false);
-    if (showOnSelection) {
-      if (hidden) hide();
-      return;
-    }
-    setHidden(hidden);
-  };
+  const handleHiddenChange = useCallback(
+    (hidden: boolean) => {
+      if (hidden) setSticky(false);
+      if (!showOnSelection) {
+        setHidden(hidden);
+      } else if (hidden) {
+        hide();
+      } else {
+        // It only stays open while the textbox has focus
+        textboxRef.current?.focus();
+        show();
+      }
+    },
+    [showOnSelection, textboxRef, show, hide],
+  );
 
   const handleStickyChange = (sticky: boolean) => {
-    if (sticky && hidden) setHidden(false);
+    // Even if not hidden now, since showOnSelection can be turned off later
+    if (sticky) setHidden(false);
     setSticky(sticky);
   };
 
@@ -164,14 +180,24 @@ export function ToolbarStateProvider({
     if (visible) updateCaretPos();
   }, [visible, updateCaretPos]);
 
-  // Alt+Shift+U shows or hides the toolbar from the textbox or the toolbar
+  // Without the button, clicking a textbox is what brings the toolbar back
   useEffect(() => {
-    if (!showOnSelection) return;
+    if (showOnSelection || showButton) return;
+
+    const handleClick = (event: MouseEvent) => {
+      if (textboxRef.current?.contains(event.target as Node)) setHidden(false);
+    };
+
+    document.addEventListener("click", handleClick, true);
+    return () => document.removeEventListener("click", handleClick, true);
+  }, [showOnSelection, showButton, textboxRef]);
+
+  // The hotkey shows or hides the toolbar from the textbox or the toolbar
+  useEffect(() => {
+    if (!toggleHotkey) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      // event.code, since Alt can remap event.key to a symbol on macOS
-      if (event.code !== "KeyU" || !event.altKey || !event.shiftKey) return;
-      if (event.ctrlKey || event.metaKey) return;
+      if (getHotkey(event) !== toggleHotkey) return;
 
       const textbox = textboxRef.current;
       const toolbar = toolbarRef.current;
@@ -182,20 +208,15 @@ export function ToolbarStateProvider({
       event.preventDefault();
       event.stopPropagation();
       if (event.repeat) return; // Holding it down would keep toggling
-      if (visible) {
-        setSticky(false);
-        hide();
-        if (inToolbar) textbox?.focus();
-      } else {
-        show();
-      }
+      handleHiddenChange(expanded);
+      if (inToolbar) textbox?.focus();
     };
 
     window.addEventListener("keydown", handleKeyDown, { capture: true });
     return () => {
       window.removeEventListener("keydown", handleKeyDown, { capture: true });
     };
-  }, [showOnSelection, visible, textboxRef, show, hide]);
+  }, [toggleHotkey, expanded, handleHiddenChange, textboxRef]);
 
   return (
     <ToolbarStateContext.Provider
@@ -207,7 +228,7 @@ export function ToolbarStateProvider({
         setHidden: handleHiddenChange,
         sticky,
         setSticky: handleStickyChange,
-        showOnSelection,
+        toggleHotkey,
         focusTextbox: () => textboxRef.current?.focus(),
         keepDismissed,
       }}

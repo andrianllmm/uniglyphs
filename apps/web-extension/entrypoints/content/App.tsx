@@ -32,7 +32,12 @@ export function App({ portalContainer }: { portalContainer: HTMLElement }) {
 
   return (
     <Providers>
-      <ToolbarStateProvider textboxRef={textboxRef} showOnSelection>
+      <ToolbarStateProvider
+        textboxRef={textboxRef}
+        showOnSelection
+        showButton={false}
+        toggleHotkey="Alt+Shift+KeyU"
+      >
         <ToolbarProvider textboxRef={textboxRef}>
           <Toolbar portalContainer={portalContainer} />
         </ToolbarProvider>
