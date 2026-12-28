@@ -143,7 +143,13 @@ export function getPosInContentEditable(
   // Get caret and container rect (object with position and size relative to viewport)
   let rect = selectionRect ?? range.getBoundingClientRect();
 
-  if (!selectionRect && rect.left === 0 && rect.top === 0) {
+  const unmeasured = !selectionRect && rect.left === 0 && rect.top === 0;
+  if (unmeasured && document.activeElement !== element) {
+    // Only measure, since a span or selection change here would make the
+    // editor or Firefox take focus back from the field the user moved to
+    const node = range.startContainer;
+    rect = (node instanceof Element ? node : element).getBoundingClientRect();
+  } else if (unmeasured) {
     // Insert temporary span at caret position
     const tempSpan = document.createElement("span");
     // Zero-width non-breaking space character, ensures span has width
