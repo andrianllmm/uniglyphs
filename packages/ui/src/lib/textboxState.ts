@@ -231,6 +231,150 @@ function execInsertText(text: string): boolean {
   }
 }
 
+/**
+ * Replaces the selected text of a contenteditable one text node at a time,
+ * so its paragraphs and line breaks stay as they are.
+ */
+export async function replaceSelectedText(
+  textbox: HTMLElement,
+  replace: (text: string) => string,
+) {
+  const selection = window.getSelection();
+  if (
+    !selection ||
+    selection.rangeCount === 0 ||
+    !textbox.contains(selection.anchorNode) ||
+    !textbox.contains(selection.focusNode)
+  )
+    return;
+
+  // Positions count text only, since editors may recreate the nodes after an edit
+  const range = selection.getRangeAt(0);
+  const pieces: { start: number; end: number; text: string; keep: string }[] =
+    [];
+  let position = 0;
+  for (const node of getTextNodes(textbox)) {
+    const from = node === range.startContainer ? range.startOffset : 0;
+    const to = node === range.endContainer ? range.endOffset : node.length;
+    if (
+      from < to &&
+      range.intersectsNode(node) &&
+      node.parentElement?.isContentEditable &&
+      isVisible(node)
+    ) {
+      const text = node.data.slice(from, to);
+      // With its underline or strikethrough, since browsers won't select half of it
+      const firstChar = /^.\p{M}*/su.exec(text)?.[0] ?? "";
+      pieces.push({
+        start: position + from,
+        end: position + to,
+        text,
+        keep: from === 0 && followsInline(node, textbox) ? firstChar : "",
+      });
+    }
+    position += node.length;
+  }
+
+  const first = pieces[0];
+  const last = pieces[pieces.length - 1];
+  if (!first || !last) return textbox.focus();
+
+  let end = last.end;
+  textbox.focus();
+  // Last to first, so the positions of the remaining pieces stay valid
+  for (const { start, end: pieceEnd, text, keep } of pieces.reverse()) {
+    const newText = replace(text);
+    if (newText === text) continue;
+
+    // Leave outer spaces alone if unchanged, or they'd become non-breaking
+    const lead = /^\s*(?!\p{M})/u.exec(text)?.[0] ?? "";
+    const trail = /\s*$/.exec(text)?.[0] ?? "";
+    const skipStart = newText.startsWith(lead) ? lead.length : 0;
+    const skipEnd =
+      skipStart < text.length && newText.endsWith(trail) ? trail.length : 0;
+
+    // Keep the first character until the new text is in. Otherwise Firefox drops
+    // a line break before it, and Chromium moves the text into a bold word before it.
+    const kept = skipStart ? 0 : keep.length;
+    const from = start + skipStart;
+    if (!selectText(textbox, from + kept, pieceEnd - skipEnd)) return;
+    insertTextboxValue(
+      textbox,
+      newText.slice(skipStart, newText.length - skipEnd),
+    );
+    await editorUpdate();
+    if (kept) {
+      if (!selectText(textbox, from, from + kept)) return;
+      document.execCommand("delete");
+      await editorUpdate();
+    }
+    end += newText.length - text.length;
+  }
+  selectText(textbox, first.start, end);
+}
+
+/** False for hidden text, spaces between paragraphs, and zero-width placeholders */
+function isVisible(node: Text) {
+  const range = document.createRange();
+  range.selectNodeContents(node);
+  return Array.from(range.getClientRects()).some((rect) => rect.width > 0);
+}
+
+/** Checks if text comes right after inline content, or a line break outside its tag */
+function followsInline(node: Text, textbox: HTMLElement) {
+  if (node.previousSibling) return true;
+  let current: Node = node;
+  while (!current.previousSibling && current.parentNode !== textbox) {
+    if (!current.parentNode) return false;
+    current = current.parentNode;
+  }
+  return current.previousSibling?.nodeName === "BR";
+}
+
+/**
+ * Lets the editor handle the last change. A microtask runs before the browser
+ * can draw or handle a key, so all the pieces change at once.
+ */
+function editorUpdate() {
+  return Promise.resolve();
+}
+
+function getTextNodes(root: HTMLElement): Text[] {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  return nodes;
+}
+
+/**
+ * Selects between two positions that count only the characters in text nodes.
+ * Returns false if the page removed that text in the meantime.
+ */
+function selectText(root: HTMLElement, start: number, end: number): boolean {
+  if (!root.isConnected) return false;
+  const range = document.createRange();
+  let position = 0;
+  let started = false;
+  for (const node of getTextNodes(root)) {
+    const nodeEnd = position + node.length;
+    if (!started && (start < nodeEnd || end === nodeEnd)) {
+      range.setStart(node, start - position);
+      started = true;
+    }
+    if (started && end <= nodeEnd) {
+      range.setEnd(node, end - position);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      // The browser sends this later, but editors like Lexical need it now
+      document.dispatchEvent(new Event("selectionchange"));
+      return true;
+    }
+    position = nodeEnd;
+  }
+  return false;
+}
+
 export function updateTextboxSelection(
   textbox: TextboxElement,
   selectionStart: number,

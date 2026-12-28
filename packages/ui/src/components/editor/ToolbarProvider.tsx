@@ -20,6 +20,8 @@ import { getToolbarData, ToolbarData } from "./toolsData";
 import { useToolbarState } from "./ToolbarStateProvider";
 import {
   getTextboxState,
+  isTextInput,
+  replaceSelectedText,
   TextboxElement,
   updateTextboxSelection,
   insertTextboxValue,
@@ -177,11 +179,16 @@ export function ToolbarProvider({ children, textboxRef, onInsertText }: Props) {
     const textbox = textboxRef.current;
     if (!textbox) return;
 
-    const { selection } = getTextboxState(textbox);
-    const styledSelection = applyTextStyles(selection, newStyle);
-    // Reinserting unchanged text could still alter the editor, e.g. an empty paragraph
-    if (styledSelection === selection) textbox.focus();
-    else insertText(styledSelection);
+    if (isTextInput(textbox)) {
+      const { selection } = getTextboxState(textbox);
+      const styledSelection = applyTextStyles(selection, newStyle);
+      if (styledSelection === selection) textbox.focus();
+      else insertText(styledSelection);
+    } else {
+      void replaceSelectedText(textbox, (text) =>
+        applyTextStyles(text, newStyle),
+      ).then(keepDismissed);
+    }
 
     setStyle(newStyle);
   };
