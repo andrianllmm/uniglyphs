@@ -1,0 +1,13 @@
+/* Undo the default popover box, so the toolbar is positioned as on the page.
+   !important, since the page's own styles win over :host otherwise */
+:host([popover]) {
+  position: absolute !important;
+  inset: 0 auto auto 0 !important;
+  width: 100% !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  overflow: visible !important;
+  background: none !important;
+}
