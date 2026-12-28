@@ -118,6 +118,12 @@ export function getTextboxState(textbox: TextboxElement): TextboxState {
   state.selectionStart = charToStrIdx(state.text, state.selectionStart);
   state.selectionEnd = charToStrIdx(state.text, state.selectionEnd);
 
+  // The offsets don't count paragraph gaps like innerText does, so past the
+  // first paragraph they'd slice the wrong text
+  if (!isTextInput(textbox) && state.selectionStart !== state.selectionEnd) {
+    state.selection = window.getSelection()?.toString() ?? "";
+  }
+
   return state;
 }
 
