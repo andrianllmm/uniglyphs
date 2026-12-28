@@ -8,6 +8,7 @@
     "dev": "turbo dev",
     "version:sync": "pnpm --filter UniGlyphs --filter UniGlyphsWeb exec -- npm version $npm_package_version --no-git-tag-version --allow-same-version",
     "lint": "turbo lint",
+    "test": "turbo test",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "prepare": "husky"
   },
@@ -42,6 +43,6 @@
   },
   "packageManager": "pnpm@10.12.1",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.18"
   }
 }
