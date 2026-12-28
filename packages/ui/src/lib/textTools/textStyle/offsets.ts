@@ -1,4 +1,4 @@
-import {
+import type {
   FontFamily,
   FontVariant,
 } from "@workspace/ui/lib/textTools/textStyle/styles";
