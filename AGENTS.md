@@ -71,5 +71,7 @@ sharing UI/logic through `packages/ui`.
 - Each app and `packages/ui` has its own `lint` (ESLint, `--max-warnings 0`)
   and `typecheck` (`tsc --noEmit`) script. Run both with
   `pnpm turbo lint typecheck`; WXT doesn't type-check on save.
-- CI (`.github/workflows/ci.yml`) runs lint, type checks, and the Chrome and
-  Firefox extension builds on PRs and pushes to `main`.
+- Run tests with `pnpm test`. They use Node's built-in runner and need Node
+  22.18 or newer.
+- CI (`.github/workflows/ci.yml`) runs lint, type checks, tests, and the Chrome
+  and Firefox extension builds on PRs and pushes to `main`.

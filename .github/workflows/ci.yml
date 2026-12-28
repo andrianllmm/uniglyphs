@@ -31,6 +31,9 @@ jobs:
       - name: Lint & typecheck
         run: pnpm turbo lint typecheck
 
+      - name: Test
+        run: pnpm turbo test
+
       - name: Build extensions
         working-directory: apps/web-extension
         run: |
