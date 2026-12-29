@@ -106,6 +106,19 @@ export function getPosInInput(
 }
 
 /**
+ * Chromium can't measure a caret next to a "\n" in text, so measure the "\n".
+ * The temporary span below would split the text, which crashes Draft.js.
+ */
+function getLineBreakRect({ startContainer, startOffset }: Range) {
+  if (!(startContainer instanceof Text) || !startContainer.length) return;
+  const range = document.createRange();
+  const offset = Math.min(startOffset, startContainer.length - 1);
+  range.setStart(startContainer, offset);
+  range.setEnd(startContainer, offset + 1);
+  return range.getClientRects()[0];
+}
+
+/**
  * Calculates caret position inside a contenteditable element
  */
 export function getPosInContentEditable(
@@ -122,7 +135,7 @@ export function getPosInContentEditable(
   if (!element.contains(range.startContainer)) return null;
 
   // Measure before collapsing, since Firefox can't measure a caret whose container is an element
-  const selectionRect = range.getClientRects()[0];
+  const selectionRect = range.getClientRects()[0] ?? getLineBreakRect(range);
 
   // Moves the selection to a single point at the start (caret position)
   range.collapse(true);
