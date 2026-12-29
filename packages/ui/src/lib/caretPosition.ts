@@ -119,6 +119,32 @@ function getLineBreakRect({ startContainer, startOffset }: Range) {
 }
 
 /**
+ * Browsers can't measure a caret with no text next to it, like on an empty line,
+ * so measure what's around it. Inserting something to measure would make editors
+ * or Firefox move focus back to the textbox.
+ */
+function getEmptyCaretRect({ startContainer: node, startOffset }: Range) {
+  const next = node.childNodes[startOffset];
+  const previous = node.childNodes[startOffset - 1];
+  if (next || !previous) {
+    const line = next ?? node;
+    return (
+      line instanceof Element ? line : line.parentElement
+    )?.getBoundingClientRect();
+  }
+
+  // At the end, like after a mention or an image
+  const range = document.createRange();
+  range.selectNodeContents(previous);
+  const rects = range.getClientRects();
+  const text = rects[rects.length - 1];
+  if (text) return new DOMRect(text.right, text.top);
+  if (!(previous instanceof Element)) return;
+  const { right, bottom } = previous.getBoundingClientRect();
+  return new DOMRect(right, bottom);
+}
+
+/**
  * Calculates caret position inside a contenteditable element
  */
 export function getPosInContentEditable(
@@ -143,30 +169,8 @@ export function getPosInContentEditable(
   // Get caret and container rect (object with position and size relative to viewport)
   let rect = selectionRect ?? range.getBoundingClientRect();
 
-  const unmeasured = !selectionRect && rect.left === 0 && rect.top === 0;
-  if (unmeasured && document.activeElement !== element) {
-    // Only measure, since a span or selection change here would make the
-    // editor or Firefox take focus back from the field the user moved to
-    const node = range.startContainer;
-    rect = (node instanceof Element ? node : element).getBoundingClientRect();
-  } else if (unmeasured) {
-    // Insert temporary span at caret position
-    const tempSpan = document.createElement("span");
-    // Zero-width non-breaking space character, ensures span has width
-    tempSpan.textContent = "\u200B";
-    range.insertNode(tempSpan);
-
-    rect = tempSpan.getBoundingClientRect();
-
-    // Clean up
-    tempSpan.parentNode?.removeChild(tempSpan);
-
-    // Restore selection to after the tempSpan
-    selection.removeAllRanges();
-    const newRange = document.createRange();
-    newRange.setStart(range.startContainer, range.startOffset);
-    newRange.collapse(true);
-    selection.addRange(newRange);
+  if (!selectionRect && rect.left === 0 && rect.top === 0) {
+    rect = getEmptyCaretRect(range) ?? rect;
   }
 
   const containerRect = element.getBoundingClientRect();
