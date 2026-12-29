@@ -93,7 +93,7 @@ export function applyTextStyles(text: string, style: TextStyle): string {
 }
 
 /**
- * Infers text styles from the first character of the text by checking
+ * Infers text styles from the first non-space character of the text by checking
  * which style offsets it falls into and detects applied decorations.
  */
 export function inferTextStyles(text: string): TextStyle {
@@ -102,7 +102,8 @@ export function inferTextStyles(text: string): TextStyle {
   let italic = false;
   const decorations: TextDecoration[] = [];
 
-  const code = text.codePointAt(0) || NaN;
+  // Selections can start with a line break, which has no style of its own
+  const code = text.trimStart().codePointAt(0) || NaN;
 
   // Determine font family and variant by checking code ranges in styleOffsets
   for (const [key, variants] of Object.entries(styleOffsets)) {
