@@ -16,6 +16,17 @@ export function isContentEditable(el: EventTarget | null): el is HTMLElement {
   return el instanceof HTMLElement && el.isContentEditable === true;
 }
 
+/** Returns the page's selection, or null if it isn't inside the textbox */
+export function getSelectionInside(textbox: HTMLElement): Selection | null {
+  const selection = window.getSelection();
+  return selection &&
+    selection.rangeCount > 0 &&
+    textbox.contains(selection.anchorNode) &&
+    textbox.contains(selection.focusNode)
+    ? selection
+    : null;
+}
+
 type TextboxState = {
   text: string;
   selectionStart: number;
@@ -56,14 +67,8 @@ export function getTextboxState(textbox: TextboxElement): TextboxState {
     const fullText = textbox.innerText || "";
     state.text = fullText;
 
-    const selection = window.getSelection();
-    // The page's selection can also be outside this textbox
-    if (
-      !selection ||
-      selection.rangeCount === 0 ||
-      !textbox.contains(selection.anchorNode) ||
-      !textbox.contains(selection.focusNode)
-    ) {
+    const selection = getSelectionInside(textbox);
+    if (!selection) {
       state.selectionStart = 0;
       state.selectionEnd = 0;
     } else {
@@ -232,21 +237,15 @@ function execInsertText(text: string): boolean {
 }
 
 /**
- * Replaces the selected text of a contenteditable one text node at a time,
- * so its paragraphs and line breaks stay as they are.
+ * Replaces the selected text of a contenteditable one line of each text node
+ * at a time, so its paragraphs and line breaks stay as they are.
  */
 export async function replaceSelectedText(
   textbox: HTMLElement,
   replace: (text: string) => string,
 ) {
-  const selection = window.getSelection();
-  if (
-    !selection ||
-    selection.rangeCount === 0 ||
-    !textbox.contains(selection.anchorNode) ||
-    !textbox.contains(selection.focusNode)
-  )
-    return;
+  const selection = getSelectionInside(textbox);
+  if (!selection) return;
 
   // Positions count text only, since editors may recreate the nodes after an edit
   const range = selection.getRangeAt(0);
@@ -262,15 +261,25 @@ export async function replaceSelectedText(
       node.parentElement?.isContentEditable &&
       isVisible(node)
     ) {
-      const text = node.data.slice(from, to);
-      // With its underline or strikethrough, since browsers won't select half of it
-      const firstChar = /^.\p{M}*/su.exec(text)?.[0] ?? "";
-      pieces.push({
-        start: position + from,
-        end: position + to,
-        text,
-        keep: from === 0 && followsInline(node, textbox) ? firstChar : "",
-      });
+      // Browsers lose a "\n" that is inserted again, so it's never replaced
+      let start = from;
+      for (const text of node.data.slice(from, to).split("\n")) {
+        const end = start + text.length;
+        // With its underline or strikethrough, since browsers won't select half of it
+        const firstChar = /^.\p{M}*/su.exec(text)?.[0] ?? "";
+        const followsText =
+          start === 0
+            ? followsInline(node, textbox)
+            : node.data[start - 1] === "\n";
+        if (text)
+          pieces.push({
+            start: position + start,
+            end: position + end,
+            text,
+            keep: followsText ? firstChar : "",
+          });
+        start = end + 1;
+      }
     }
     position += node.length;
   }
