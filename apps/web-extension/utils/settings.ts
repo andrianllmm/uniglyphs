@@ -1,0 +1,35 @@
+import { useEffect, useState } from "react";
+import { storage } from "#imports";
+
+export type ToolbarSettings = {
+  /** What makes the toolbar appear in a text box */
+  showOn: "highlight" | "focus";
+  /** Show the 𝔘 button while the toolbar is hidden */
+  showButton: boolean;
+  /** Shows or hides the toolbar, in the format returned by getHotkey */
+  hotkey: string;
+};
+
+// Extension storage, since the popup and websites don't share localStorage
+export const toolbarSettings = storage.defineItem<ToolbarSettings>(
+  "local:toolbar-settings",
+  {
+    fallback: {
+      showOn: "highlight",
+      showButton: false,
+      hotkey: "Alt+Shift+KeyU",
+    },
+  },
+);
+
+/** Returns the saved settings, kept up to date, or null while they load */
+export function useToolbarSettings(): ToolbarSettings | null {
+  const [settings, setSettings] = useState<ToolbarSettings | null>(null);
+
+  useEffect(() => {
+    toolbarSettings.getValue().then(setSettings);
+    return toolbarSettings.watch(setSettings);
+  }, []);
+
+  return settings;
+}

@@ -16,6 +16,7 @@ export default defineConfig({
     zipSources: true,
   },
   manifest: ({ browser }) => ({
+    permissions: ["storage"],
     ...(browser === "firefox" && {
       browser_specific_settings: {
         gecko: {

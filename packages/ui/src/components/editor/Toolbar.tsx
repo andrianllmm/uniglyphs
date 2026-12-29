@@ -45,14 +45,8 @@ export function Toolbar({
   className?: string;
 }) {
   const { style, toolbarData, styleSelection, isListActive } = useToolbar();
-  const {
-    hidden,
-    sticky,
-    setHidden,
-    setSticky,
-    showOnSelection,
-    focusTextbox,
-  } = useToolbarState();
+  const { hidden, sticky, setHidden, setSticky, toggleHotkey, focusTextbox } =
+    useToolbarState();
   const isHiding = useRef(false);
 
   return (
@@ -214,8 +208,9 @@ export function Toolbar({
               portalContainer={portalContainer}
               className="z-[999999999] text-[14px] gap-[4px]"
               onCloseAutoFocus={(event) => {
-                // After Hide, the options button is gone and can't take focus
-                if (!showOnSelection || !isHiding.current) return;
+                // After Hide, the options button is gone and can't take focus,
+                // and the hotkey only works from the textbox
+                if (!toggleHotkey || !isHiding.current) return;
                 isHiding.current = false;
                 event.preventDefault();
                 focusTextbox();

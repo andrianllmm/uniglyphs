@@ -109,7 +109,14 @@ export function useShowOnSelection({
   }, [textboxRef]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      // Start clean if it's enabled again
+      shownFor.current = null;
+      dismissed.current = null;
+      isPointerDown.current = false;
+      setOpen(false);
+      return;
+    }
 
     const handlePointerDown = (event: PointerEvent) => {
       if (event.button === 0) isPointerDown.current = true;
