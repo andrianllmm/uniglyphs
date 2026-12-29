@@ -53,7 +53,10 @@ export function Editor({
 
   const handlePaste = () => {
     try {
-      navigator.clipboard.readText().then(setValue);
+      navigator.clipboard.readText().then((text) => {
+        pushUndoState(value);
+        setValue(text);
+      });
     } catch (error) {
       console.error("Failed to paste text from clipboard:", error);
     }
@@ -243,6 +246,8 @@ export function Editor({
                 variant="ghost"
                 className="p-1 w-fit h-fit"
                 title={`${label} (${hotkey})`}
+                // Keep focus in the text, since shortcuts only work there
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={handler}
               >
                 {<Icon />}
