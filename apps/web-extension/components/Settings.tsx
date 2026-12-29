@@ -54,7 +54,7 @@ export function Settings({ onBack }: { onBack: () => void }) {
                 if (showOn) update({ showOn });
               }}
             >
-              {(["highlight", "click"] as const).map((value) => (
+              {(["highlight", "focus"] as const).map((value) => (
                 <ToggleGroupItem
                   key={value}
                   value={value}

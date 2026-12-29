@@ -3,7 +3,7 @@ import { storage } from "#imports";
 
 export type ToolbarSettings = {
   /** What makes the toolbar appear in a text box */
-  showOn: "highlight" | "click";
+  showOn: "highlight" | "focus";
   /** Show the 𝔘 button while the toolbar is hidden */
   showButton: boolean;
   /** Shows or hides the toolbar, in the format returned by getHotkey */
