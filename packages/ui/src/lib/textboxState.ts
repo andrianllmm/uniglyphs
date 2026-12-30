@@ -251,6 +251,9 @@ export async function replaceSelectedText(
   const range = selection.getRangeAt(0);
   const pieces: { start: number; end: number; text: string; keep: string }[] =
     [];
+  // Kept apart from the pieces, which leave out line breaks at the edges
+  let selectionStart: number | undefined;
+  let selectionEnd = 0;
   let position = 0;
   for (const node of getTextNodes(textbox)) {
     const from = node === range.startContainer ? range.startOffset : 0;
@@ -261,6 +264,8 @@ export async function replaceSelectedText(
       node.parentElement?.isContentEditable &&
       isVisible(node)
     ) {
+      selectionStart ??= position + from;
+      selectionEnd = position + to;
       // Browsers lose a "\n" that is inserted again, so it's never replaced
       let start = from;
       for (const text of node.data.slice(from, to).split("\n")) {
@@ -284,12 +289,11 @@ export async function replaceSelectedText(
     position += node.length;
   }
 
-  const first = pieces[0];
-  const last = pieces[pieces.length - 1];
-  if (!first || !last) return textbox.focus();
-
-  let end = last.end;
   textbox.focus();
+  if (selectionStart === undefined || !pieces.length) return;
+
+  // Counted from the end, since browsers can drop a last "\n" while inserting
+  const lengthAfter = position - selectionEnd;
   // Last to first, so the positions of the remaining pieces stay valid
   for (const { start, end: pieceEnd, text, keep } of pieces.reverse()) {
     const newText = replace(text);
@@ -317,9 +321,9 @@ export async function replaceSelectedText(
       insertTextboxValue(textbox, "");
       await editorUpdate();
     }
-    end += newText.length - text.length;
   }
-  selectText(textbox, first.start, end);
+  const newLength = textbox.textContent?.length ?? 0;
+  selectText(textbox, selectionStart, newLength - lengthAfter);
 }
 
 /** False for hidden text, spaces between paragraphs, and zero-width placeholders */
