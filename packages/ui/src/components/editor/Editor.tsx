@@ -112,8 +112,10 @@ export function Editor({
     const text =
       input.length <= MAX_CHAR_COUNT ? input : input.slice(0, MAX_CHAR_COUNT);
 
+    // Toolbar and list edits aren't typed, so they get their own undo step
+    if (!e.nativeEvent.isTrusted) saveTyping();
     if (typingTimeout.current) clearTimeout(typingTimeout.current);
-    textBeforeTyping.current = value;
+    else textBeforeTyping.current = value;
     typingTimeout.current = setTimeout(saveTyping, 200);
     redoStack.current = [];
 
