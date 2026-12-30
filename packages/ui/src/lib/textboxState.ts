@@ -236,16 +236,24 @@ function execInsertText(textbox: HTMLElement, text: string): boolean {
     if (!textbox.dispatchEvent(beforeInput)) return true;
   }
 
+  // Firefox can report a failure when an editor cancels the edit to make it itself
+  let beforeInput: Event | undefined;
+  const saveEvent = (event: Event) => {
+    beforeInput = event;
+  };
+  window.addEventListener("beforeinput", saveEvent, true);
   try {
-    if (text === "") {
-      // insertText with an empty string is a no-op in some engines,
-      // so clear the selection explicitly
-      return document.execCommand("delete");
-    }
-
-    return document.execCommand("insertText", false, text);
+    // insertText with an empty string is a no-op in some engines,
+    // so clear the selection explicitly
+    const done =
+      text === ""
+        ? document.execCommand("delete")
+        : document.execCommand("insertText", false, text);
+    return done || !!beforeInput?.defaultPrevented;
   } catch {
     return false;
+  } finally {
+    window.removeEventListener("beforeinput", saveEvent, true);
   }
 }
 
