@@ -42,6 +42,15 @@ export function Editor({
   const redoStack = useRef<string[]>([]);
 
   const typingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const textBeforeTyping = useRef("");
+
+  // Runs once typing pauses, or earlier if something else changes the text
+  const saveTyping = useCallback(() => {
+    if (!typingTimeout.current) return;
+    clearTimeout(typingTimeout.current);
+    typingTimeout.current = null;
+    undoStack.current.push(textBeforeTyping.current);
+  }, []);
 
   const handleCopy = () => {
     try {
@@ -57,7 +66,7 @@ export function Editor({
         const textArea = textAreaRef.current;
         if (!textArea) return;
         // The text may have changed since the click, while reading the clipboard
-        if (typingTimeout.current) clearTimeout(typingTimeout.current);
+        saveTyping();
         pushUndoState(textArea.value);
         setValue(text);
       });
@@ -72,18 +81,16 @@ export function Editor({
     setFontSize((prevSize) => Math.max(prevSize - 2, MIN_FONT_SIZE));
 
   const undo = useCallback(() => {
+    saveTyping();
     if (undoStack.current.length > 0) {
-      // Saving what was typed after this would clear the redo history
-      if (typingTimeout.current) clearTimeout(typingTimeout.current);
       const prev = undoStack.current.pop()!;
       redoStack.current.push(value);
       setValue(prev);
     }
-  }, [value]);
+  }, [value, saveTyping]);
 
   const redo = useCallback(() => {
     if (redoStack.current.length > 0) {
-      if (typingTimeout.current) clearTimeout(typingTimeout.current);
       const next = redoStack.current.pop()!;
       undoStack.current.push(value);
       setValue(next);
@@ -106,9 +113,9 @@ export function Editor({
       input.length <= MAX_CHAR_COUNT ? input : input.slice(0, MAX_CHAR_COUNT);
 
     if (typingTimeout.current) clearTimeout(typingTimeout.current);
-    typingTimeout.current = setTimeout(() => {
-      pushUndoState(value);
-    }, 200);
+    textBeforeTyping.current = value;
+    typingTimeout.current = setTimeout(saveTyping, 200);
+    redoStack.current = [];
 
     setValue(text);
   };
