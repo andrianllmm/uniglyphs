@@ -107,7 +107,7 @@ export function getPosInInput(
 
 /**
  * Chromium can't measure a caret next to a "\n" in text, so measure the "\n".
- * The temporary span below would split the text, which crashes Draft.js.
+ * Inserting something to measure would split the text, which crashes Draft.js.
  */
 function getLineBreakRect({ startContainer, startOffset }: Range) {
   if (!(startContainer instanceof Text) || !startContainer.length) return;
@@ -126,11 +126,23 @@ function getLineBreakRect({ startContainer, startOffset }: Range) {
 function getEmptyCaretRect({ startContainer: node, startOffset }: Range) {
   const next = node.childNodes[startOffset];
   const previous = node.childNodes[startOffset - 1];
+  // Before text, like between a mention and the text after it
+  if (next instanceof Text) {
+    const range = document.createRange();
+    range.setStart(next, 0);
+    const rect = getLineBreakRect(range);
+    if (rect) return rect;
+  }
   if (next || !previous) {
     const line = next ?? node;
-    return (
-      line instanceof Element ? line : line.parentElement
-    )?.getBoundingClientRect();
+    const element = line instanceof Element ? line : line.parentElement;
+    if (!element) return;
+    const { left, top } = element.getBoundingClientRect();
+    const { paddingLeft, paddingTop } = getComputedStyle(element);
+    return new DOMRect(
+      left + parseFloat(paddingLeft),
+      top + parseFloat(paddingTop),
+    );
   }
 
   // At the end, like after a mention or an image
