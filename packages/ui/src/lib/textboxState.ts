@@ -257,11 +257,42 @@ function execInsertText(textbox: HTMLElement, text: string): boolean {
   }
 }
 
+let lastReplacement = Promise.resolve();
+let isReplacing = false;
+
+/** True while the selection is moved around to replace its text */
+export const isReplacingText = () => isReplacing;
+
 /**
- * Replaces the selected text of a contenteditable one line of each text node
- * at a time, so its paragraphs and line breaks stay as they are.
+ * Replaces the selected text of a contenteditable. Waits for the previous call,
+ * since that one still has to put the selection back.
  */
-export async function replaceSelectedText(
+export function replaceSelectedText(
+  textbox: HTMLElement,
+  replace: (text: string) => string,
+): Promise<void> {
+  let start = 0;
+  const replacement = lastReplacement.then(async () => {
+    start = performance.now();
+    isReplacing = true;
+    try {
+      await replacePieces(textbox, replace);
+    } finally {
+      isReplacing = false;
+    }
+  });
+  // Editors that redraw later also notice the restored selection later
+  lastReplacement = replacement
+    .catch(() => {})
+    .then(() => wait(Math.min(performance.now() - start, 500)));
+  return replacement;
+}
+
+/**
+ * Replaces one line of each text node at a time, so the paragraphs and line
+ * breaks stay as they are.
+ */
+async function replacePieces(
   textbox: HTMLElement,
   replace: (text: string) => string,
 ) {
@@ -332,13 +363,11 @@ export async function replaceSelectedText(
     const kept = skipStart ? 0 : keep.length;
     const from = start + skipStart;
     if (!selectText(textbox, from + kept, pieceEnd - skipEnd)) return;
-    await replaceAndWait(
-      textbox,
-      newText.slice(skipStart, newText.length - skipEnd),
-    );
+    const middle = newText.slice(skipStart, newText.length - skipEnd);
+    if (!(await replaceAndWait(textbox, middle))) return;
     if (kept) {
       if (!selectText(textbox, from, from + kept)) return;
-      await replaceAndWait(textbox, "");
+      if (!(await replaceAndWait(textbox, ""))) return;
     }
   }
   const newLength = textbox.textContent?.length ?? 0;
@@ -364,24 +393,27 @@ function followsInline(node: Text, textbox: HTMLElement) {
 }
 
 /**
- * Replaces the selection, then lets the editor handle the change. A microtask
- * runs before the browser can draw or handle a key, so all the pieces change at once.
+ * Replaces the selection, then waits for the editor to handle the change.
+ * Returns false if the text didn't change, since going on could mix up the text.
  */
 async function replaceAndWait(textbox: HTMLElement, text: string) {
   const before = textbox.textContent;
   insertTextboxValue(textbox, text);
   await Promise.resolve();
-  if (textbox.textContent !== before) return;
+  if (textbox.textContent !== before) return true;
 
   // Slate draws its change later, and ignores new selections until just after
-  for (let i = 0; i < 20 && textbox.textContent === before; i++) {
-    await nextTask();
+  const deadline = performance.now() + 500;
+  while (textbox.textContent === before) {
+    if (performance.now() > deadline) return false;
+    await wait(0);
   }
-  await nextTask();
+  await wait(0);
+  return true;
 }
 
-function nextTask() {
-  return new Promise((resolve) => setTimeout(resolve));
+function wait(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
 function getTextNodes(root: HTMLElement): Text[] {
@@ -393,10 +425,10 @@ function getTextNodes(root: HTMLElement): Text[] {
 
 /**
  * Selects between two positions that count only the characters in text nodes.
- * Returns false if the page removed that text in the meantime.
+ * Returns false if the page removed that text or moved the focus in the meantime.
  */
 function selectText(root: HTMLElement, start: number, end: number): boolean {
-  if (!root.isConnected) return false;
+  if (document.activeElement !== root) return false;
   const range = document.createRange();
   let position = 0;
   let started = false;

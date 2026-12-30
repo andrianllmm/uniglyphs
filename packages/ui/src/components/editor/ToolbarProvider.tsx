@@ -20,6 +20,7 @@ import { getToolbarData, ToolbarData } from "./toolsData";
 import { useToolbarState } from "./ToolbarStateProvider";
 import {
   getTextboxState,
+  isReplacingText,
   isTextInput,
   replaceSelectedText,
   TextboxElement,
@@ -232,7 +233,8 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
   useEffect(() => {
     const handleSelectionChange = () => {
       const textbox = textboxRef.current;
-      if (!textbox) return;
+      // Text that is half replaced would show the wrong style
+      if (!textbox || isReplacingText()) return;
 
       // Infer style from selected text or adjacent char if collapsed
       const { selection, adjacentChar, selectionStart, selectionEnd, line } =
