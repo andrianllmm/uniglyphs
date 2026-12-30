@@ -73,6 +73,8 @@ export function Editor({
 
   const undo = useCallback(() => {
     if (undoStack.current.length > 0) {
+      // Saving what was typed after this would clear the redo history
+      if (typingTimeout.current) clearTimeout(typingTimeout.current);
       const prev = undoStack.current.pop()!;
       redoStack.current.push(value);
       setValue(prev);
@@ -81,6 +83,7 @@ export function Editor({
 
   const redo = useCallback(() => {
     if (redoStack.current.length > 0) {
+      if (typingTimeout.current) clearTimeout(typingTimeout.current);
       const next = redoStack.current.pop()!;
       undoStack.current.push(value);
       setValue(next);
