@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDebouncedCallback } from "@workspace/ui/lib/debounceCallback";
-import { isTextInput, TextboxElement } from "@workspace/ui/lib/textboxState";
+import {
+  getSelectionInside,
+  isTextInput,
+  TextboxElement,
+} from "@workspace/ui/lib/textboxState";
 
 /** Identifies the textbox's highlighted text, or null if nothing is highlighted */
 function getHighlightKey(textbox: TextboxElement): string | null {
@@ -13,14 +17,8 @@ function getHighlightKey(textbox: TextboxElement): string | null {
       : `${selectionStart}:${selectionEnd}`;
   }
 
-  const selection = window.getSelection();
-  if (
-    !selection ||
-    selection.isCollapsed ||
-    !textbox.contains(selection.anchorNode) ||
-    !textbox.contains(selection.focusNode)
-  )
-    return null;
+  const selection = getSelectionInside(textbox);
+  if (!selection || selection.isCollapsed) return null;
   return `${selection.anchorOffset}:${selection.focusOffset}:${selection.toString()}`;
 }
 
