@@ -124,20 +124,28 @@ function getLineBreakRect({ startContainer, startOffset }: Range) {
  * or Firefox move focus back to the textbox.
  */
 function getEmptyCaretRect({ startContainer: node, startOffset }: Range) {
-  const next = node.childNodes[startOffset];
-  const previous = node.childNodes[startOffset - 1];
+  // Editors leave empty text around mentions, which has no position to measure
+  const isEmptyText = (sibling?: Node | null) =>
+    sibling instanceof Text && !sibling.length;
+  let next: Node | null | undefined = node.childNodes[startOffset];
+  while (isEmptyText(next)) next = next?.nextSibling;
+  let previous: Node | null | undefined = node.childNodes[startOffset - 1];
+  while (isEmptyText(previous)) previous = previous?.previousSibling;
+
+  const range = document.createRange();
   // Before text, like between a mention and the text after it
   if (next instanceof Text) {
-    const range = document.createRange();
     range.setStart(next, 0);
     const rect = getLineBreakRect(range);
     if (rect) return rect;
   }
-  if (next || !previous) {
+  if (next instanceof Element || !previous) {
     const line = next ?? node;
     const element = line instanceof Element ? line : line.parentElement;
     if (!element) return;
-    const { left, top } = element.getBoundingClientRect();
+    // The first rect is the first line, if it wraps
+    const { left, top } =
+      element.getClientRects()[0] ?? element.getBoundingClientRect();
     const { paddingLeft, paddingTop } = getComputedStyle(element);
     return new DOMRect(
       left + parseFloat(paddingLeft),
@@ -146,16 +154,14 @@ function getEmptyCaretRect({ startContainer: node, startOffset }: Range) {
   }
 
   // At the end, like after a mention or an image
-  const range = document.createRange();
-  range.selectNodeContents(previous);
+  range.selectNode(previous);
   const rects = range.getClientRects();
-  const text = rects[rects.length - 1];
-  if (text) return new DOMRect(text.right, text.top);
-  if (!(previous instanceof Element)) return;
+  const last = rects[rects.length - 1];
+  const element = previous instanceof Element ? previous : node;
+  if (!last || !(element instanceof Element)) return;
   // Text sits at the bottom of an image, so go up by about one letter
-  const { right, bottom } = previous.getBoundingClientRect();
-  const { fontSize } = getComputedStyle(previous);
-  return new DOMRect(right, bottom - parseFloat(fontSize));
+  const { fontSize } = getComputedStyle(element);
+  return new DOMRect(last.right, last.bottom - parseFloat(fontSize));
 }
 
 /**
@@ -181,10 +187,12 @@ export function getPosInContentEditable(
   range.collapse(true);
 
   // Get caret and container rect (object with position and size relative to viewport)
-  let rect = selectionRect ?? range.getBoundingClientRect();
+  let rect: DOMRect | undefined =
+    selectionRect ?? range.getBoundingClientRect();
 
   if (!selectionRect && rect.left === 0 && rect.top === 0) {
-    rect = getEmptyCaretRect(range) ?? rect;
+    rect = getEmptyCaretRect(range);
+    if (!rect) return null;
   }
 
   const containerRect = element.getBoundingClientRect();
