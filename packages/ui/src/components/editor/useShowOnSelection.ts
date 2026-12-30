@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useDebouncedCallback } from "@workspace/ui/lib/debounceCallback";
 import {
   getSelectionInside,
-  isReplacingText,
+  isEditingText,
   isTextInput,
   TextboxElement,
 } from "@workspace/ui/lib/textboxState";
@@ -68,7 +68,7 @@ export function useShowOnSelection({
     }
     if (shownFor.current !== textbox) shownFor.current = null;
     // The highlight is back once the text is replaced
-    if (isReplacingText()) return;
+    if (isEditingText()) return;
 
     const highlight = getHighlightKey(textbox);
     if (highlight === null) {

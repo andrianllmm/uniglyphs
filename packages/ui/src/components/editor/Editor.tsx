@@ -9,6 +9,7 @@ import { ToolbarStateProvider } from "./ToolbarStateProvider";
 import { CircularProgress } from "../circular-progress";
 import { Button } from "../button";
 import { getEditorActions } from "./editorActions";
+import { insertTextboxValue, isInsertingText } from "../../lib/textboxState";
 
 const MAX_CHAR_COUNT = 10000;
 const MAX_FONT_SIZE = 32;
@@ -60,16 +61,10 @@ export function Editor({
     }
   };
 
-  const handlePaste = () => {
+  const handlePaste = async () => {
     try {
-      navigator.clipboard.readText().then((text) => {
-        const textArea = textAreaRef.current;
-        if (!textArea) return;
-        // The text may have changed since the click, while reading the clipboard
-        saveTyping();
-        pushUndoState(textArea.value);
-        setValue(text);
-      });
+      const text = await navigator.clipboard.readText();
+      if (textAreaRef.current) insertTextboxValue(textAreaRef.current, text);
     } catch (error) {
       console.error("Failed to paste text from clipboard:", error);
     }
@@ -115,7 +110,7 @@ export function Editor({
     // Nothing fits once the text is full
     if (text === value) return;
 
-    if (e.nativeEvent.isTrusted) {
+    if (!isInsertingText()) {
       if (typingTimeout.current) clearTimeout(typingTimeout.current);
       else textBeforeTyping.current = value;
       typingTimeout.current = setTimeout(saveTyping, 200);

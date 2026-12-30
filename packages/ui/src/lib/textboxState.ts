@@ -64,83 +64,77 @@ export function getTextboxState(textbox: TextboxElement): TextboxState {
     state.selectionStart = textbox.selectionStart ?? 0;
     state.selectionEnd = textbox.selectionEnd ?? 0;
   } else if (isContentEditable(textbox)) {
-    const fullText = textbox.innerText || "";
-    state.text = fullText;
+    const { text, nodes } = readText(textbox);
+    state.text = text;
 
-    const selection = getSelectionInside(textbox);
-    if (!selection) {
-      state.selectionStart = 0;
-      state.selectionEnd = 0;
-    } else {
-      const range = selection.getRangeAt(0);
-
-      // Calculate selection offsets relative to textbox root
-      state.selectionStart = getNodeOffset(
-        textbox,
+    const range = getSelectionInside(textbox)?.getRangeAt(0);
+    if (range) {
+      state.selectionStart = getPosition(
+        nodes,
         range.startContainer,
         range.startOffset,
       );
-      state.selectionEnd = getNodeOffset(
-        textbox,
+      state.selectionEnd = getPosition(
+        nodes,
         range.endContainer,
         range.endOffset,
       );
     }
   }
 
-  const chars = Array.from(state.text);
+  const { text, selectionStart, selectionEnd } = state;
+  state.selection = text.slice(selectionStart, selectionEnd);
+  state.beforeSelection = text.slice(0, selectionStart);
+  state.afterSelection = text.slice(selectionEnd);
 
-  // Clamp selection offsets to text length
-  const startStrIndex = Math.min(state.selectionStart, state.text.length);
-  const endStrIndex = Math.min(state.selectionEnd, state.text.length);
-
-  // Convert string indices to char indices
-  state.selectionStart = strToCharIdx(state.text, startStrIndex);
-  state.selectionEnd = strToCharIdx(state.text, endStrIndex);
-
-  // Extract selection
-  state.selection = chars
-    .slice(state.selectionStart, state.selectionEnd)
-    .join("");
-
-  state.beforeSelection = chars.slice(0, state.selectionStart).join("");
-  state.afterSelection = chars.slice(state.selectionEnd).join("");
-
-  state.adjacentChar =
-    state.selectionStart == state.selectionEnd
-      ? chars.slice(state.selectionStart - 1, state.selectionStart - 0).join("")
-      : chars.slice(0, 1).join("");
+  // With its accents and underline, which are separate characters
+  state.adjacentChar = /\P{M}\p{M}*$/u.exec(state.beforeSelection)?.[0] ?? "";
 
   // Extract line
-  state.lineStart = state.text.lastIndexOf("\n", state.selectionStart - 1) + 1;
-  const lineEndRaw = state.text.indexOf("\n", state.selectionEnd);
-  state.lineEnd = lineEndRaw === -1 ? state.text.length : lineEndRaw;
-  state.line = chars.slice(state.lineStart, state.lineEnd).join("");
+  state.lineStart = state.beforeSelection.lastIndexOf("\n") + 1;
+  const lineEndRaw = text.indexOf("\n", selectionEnd);
+  state.lineEnd = lineEndRaw === -1 ? text.length : lineEndRaw;
+  state.line = text.slice(state.lineStart, state.lineEnd);
 
-  state.beforeLine = chars.slice(0, state.lineStart).join("");
-  state.afterLine = chars.slice(state.lineEnd).join("");
+  state.beforeLine = text.slice(0, state.lineStart);
+  state.afterLine = text.slice(state.lineEnd);
 
-  state.selectionStart = charToStrIdx(state.text, state.selectionStart);
-  state.selectionEnd = charToStrIdx(state.text, state.selectionEnd);
-
-  // The offsets don't count paragraph gaps like innerText does, so past the
-  // first paragraph they'd slice the wrong text
-  if (!isTextInput(textbox) && state.selectionStart !== state.selectionEnd) {
+  // With the gaps between paragraphs, like the browser copies it
+  if (!isTextInput(textbox) && selectionStart !== selectionEnd) {
     state.selection = window.getSelection()?.toString() ?? "";
   }
 
   return state;
 }
 
+let isInserting = false;
+
+/** True during the "input" event of an edit made by insertTextboxValue */
+export const isInsertingText = () => isInserting;
+
 /** Inserts text at current selection in textbox */
 export function insertTextboxValue(textbox: TextboxElement, text: string) {
+  isInserting = true;
+  try {
+    insertText(textbox, text);
+  } finally {
+    isInserting = false;
+  }
+}
+
+function insertText(textbox: TextboxElement, text: string) {
   textbox.focus();
 
   if (isTextInput(textbox)) {
     const start = textbox.selectionStart ?? 0;
     const end = textbox.selectionEnd ?? 0;
     const value = textbox.value;
+    if (text === "" && start === end) return;
     const newValue = value.slice(0, start) + text + value.slice(end);
+
+    // Keeps the undo history, but would cut the text off at the maxlength
+    const fits = textbox.maxLength < 0 || newValue.length <= textbox.maxLength;
+    if (fits && execInsert(text)) return;
 
     // Use the native setter (not the instance property) so frameworks like
     // React, which patch the instance setter to track controlled inputs,
@@ -173,7 +167,7 @@ export function insertTextboxValue(textbox: TextboxElement, text: string) {
     // those editors commit their model change asynchronously (on the next render),
     // so no synchronous check can tell whether they already handled it.
     // Synthetic events are also untrusted, so they never trigger the native insertion on their own.
-    if (execInsertText(textbox, text)) return;
+    if (execInsertInEditor(textbox, text)) return;
 
     // Fallback for the rare element where execCommand is unavailable or refuses the edit.
     // Nothing was inserted, so doing it by hand and announcing it with a synthetic "input" is safe here.
@@ -212,30 +206,161 @@ export function insertTextboxValue(textbox: TextboxElement, text: string) {
 }
 
 /**
+ * Replaces the text between two positions. In rich text editors, only the part
+ * of each line that differs is replaced, so paragraphs and formatting stay.
+ * `newText` must have as many lines as the text it replaces.
+ */
+export async function replaceLines(
+  textbox: TextboxElement,
+  start: number,
+  end: number,
+  newText: string,
+) {
+  if (isTextInput(textbox)) {
+    updateTextboxSelection(textbox, start, end);
+    insertTextboxValue(textbox, newText);
+    return;
+  }
+
+  const oldLines = readText(textbox).text.slice(start, end).split("\n");
+  const newLines = newText.split("\n");
+  let lineEnd = end;
+  // Last to first, so the positions of the remaining lines stay valid
+  for (let i = oldLines.length - 1; i >= 0; i--) {
+    const oldLine = oldLines[i] ?? "";
+    const newLine = newLines[i] ?? "";
+    const lineStart = lineEnd - oldLine.length;
+
+    if (newLine !== oldLine) {
+      const shorter = Math.min(oldLine.length, newLine.length);
+      let same = 0;
+      while (same < shorter && oldLine.at(-1 - same) === newLine.at(-1 - same))
+        same++;
+      updateTextboxSelection(textbox, lineStart, lineEnd - same);
+      const changed = newLine.slice(0, newLine.length - same);
+      if (!(await insertAndWait(textbox, changed))) return;
+    }
+    lineEnd = lineStart - 1;
+  }
+}
+
+/** Starts a new line with `prefix` at the cursor, and moves the cursor after it */
+export async function insertLine(textbox: TextboxElement, prefix: string) {
+  const { selectionStart } = getTextboxState(textbox);
+
+  if (isTextInput(textbox)) {
+    insertTextboxValue(textbox, "\n" + prefix);
+  } else {
+    if (!(await editAndWait(textbox, () => pressShiftEnter(textbox)))) return;
+    await insertAndWait(textbox, prefix);
+  }
+  const position = selectionStart + 1 + prefix.length;
+  updateTextboxSelection(textbox, position, position);
+}
+
+/**
+ * Adds a line break the way the editor does it, since each one handles
+ * a different event. In chats, Shift+Enter doesn't send the message.
+ */
+function pressShiftEnter(textbox: HTMLElement) {
+  const keydown = new KeyboardEvent("keydown", {
+    bubbles: true,
+    cancelable: true,
+    key: "Enter",
+    code: "Enter",
+    keyCode: 13, // Draft.js reads only this
+    shiftKey: true,
+  });
+  if (!textbox.dispatchEvent(keydown)) return;
+  if (sendBeforeInput(textbox, "insertLineBreak")) return;
+  document.execCommand("insertLineBreak");
+}
+
+function isFirefox() {
+  return navigator.userAgent.includes("Firefox");
+}
+
+/**
+ * Tells the editor about an edit first, since Slate only saves edits it hears
+ * about this way. Returns true if the editor cancels it, having made the edit itself.
+ */
+function sendBeforeInput(
+  textbox: HTMLElement,
+  inputType: string,
+  data: string | null = null,
+): boolean {
+  // Firefox sends it when an extension calls execCommand, and a second one
+  // would repeat the edit
+  if (isFirefox()) return false;
+  return !textbox.dispatchEvent(
+    new InputEvent("beforeinput", {
+      bubbles: true,
+      cancelable: true,
+      inputType,
+      data,
+    }),
+  );
+}
+
+/**
+ * On Chromium, Draft.js stops taking text once execCommand adds some to an empty
+ * line, but it handles pasted text. Returns whether it did.
+ */
+function pasteInEmptyDraftLine(
+  textbox: HTMLElement,
+  { startContainer, startOffset }: Range,
+  text: string,
+): boolean {
+  const lineBreak = startContainer.childNodes[startOffset];
+  if (!(lineBreak instanceof HTMLBRElement && lineBreak.dataset.text))
+    return false;
+  if (isFirefox()) return false;
+
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", text);
+  return !textbox.dispatchEvent(
+    new ClipboardEvent("paste", {
+      bubbles: true,
+      cancelable: true,
+      clipboardData,
+    }),
+  );
+}
+
+/**
  * Replaces the current selection with `text` using execCommand,
  * so the browser performs (and announces) the edit itself.
  * Returns whether the edit was carried out.
  */
-function execInsertText(textbox: HTMLElement, text: string): boolean {
+function execInsertInEditor(textbox: HTMLElement, text: string): boolean {
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0) return false;
 
   // With nothing selected, "delete" would eat the preceding character
   if (text === "" && selection.isCollapsed) return true;
 
-  // Slate only saves edits it hears about through "beforeinput". Firefox sends it
-  // when an extension calls execCommand, and a second one would repeat the edit.
-  if (!navigator.userAgent.includes("Firefox")) {
-    const beforeInput = new InputEvent("beforeinput", {
-      bubbles: true,
-      cancelable: true,
-      inputType: text ? "insertText" : "deleteContentBackward",
-      data: text || null,
-    });
-    // An editor that cancels it has made the edit itself
-    if (!textbox.dispatchEvent(beforeInput)) return true;
-  }
+  const inputType = text ? "insertText" : "deleteContentBackward";
+  if (sendBeforeInput(textbox, inputType, text || null)) return true;
+  if (pasteInEmptyDraftLine(textbox, selection.getRangeAt(0), text))
+    return true;
 
+  // Firefox deletes or changes spaces next to the edit, unless they're preserved.
+  // It should still change the outer ones in `text`, or they'd collapse.
+  const { whiteSpace } = textbox.style;
+  const preserve =
+    isFirefox() &&
+    text === text.trim() &&
+    !/pre|break/.test(getComputedStyle(textbox).whiteSpace);
+  if (preserve) textbox.style.whiteSpace = "pre-wrap";
+  try {
+    return execInsert(text);
+  } finally {
+    if (preserve) textbox.style.whiteSpace = whiteSpace;
+  }
+}
+
+/** Replaces the selection with the browser's own edit. Returns whether it did. */
+function execInsert(text: string): boolean {
   // Firefox can report a failure when an editor cancels the edit to make it itself
   let beforeInput: Event | undefined;
   const saveEvent = (event: Event) => {
@@ -257,35 +382,40 @@ function execInsertText(textbox: HTMLElement, text: string): boolean {
   }
 }
 
-let lastReplacement = Promise.resolve();
-let isReplacing = false;
+let lastEdit = Promise.resolve();
+let isEditing = false;
 
-/** True while the selection is moved around to replace its text */
-export const isReplacingText = () => isReplacing;
+/** True while the selection is moved around to change the text */
+export const isEditingText = () => isEditing;
 
 /**
- * Replaces the selected text of a contenteditable. Waits for the previous call,
- * since that one still has to put the selection back.
+ * Runs an edit that takes several steps. Waits for the previous one, since that
+ * one still has to put the selection back.
  */
+export function queueEdit(edit: () => Promise<void>): Promise<void> {
+  let start = 0;
+  const current = lastEdit.then(async () => {
+    start = performance.now();
+    isEditing = true;
+    try {
+      await edit();
+    } finally {
+      isEditing = false;
+    }
+  });
+  // Editors that redraw later also notice the restored selection later
+  lastEdit = current
+    .catch(() => {})
+    .then(() => wait(Math.min(performance.now() - start, 500)));
+  return current;
+}
+
+/** Replaces the selected text of a contenteditable */
 export function replaceSelectedText(
   textbox: HTMLElement,
   replace: (text: string) => string,
 ): Promise<void> {
-  let start = 0;
-  const replacement = lastReplacement.then(async () => {
-    start = performance.now();
-    isReplacing = true;
-    try {
-      await replacePieces(textbox, replace);
-    } finally {
-      isReplacing = false;
-    }
-  });
-  // Editors that redraw later also notice the restored selection later
-  lastReplacement = replacement
-    .catch(() => {})
-    .then(() => wait(Math.min(performance.now() - start, 500)));
-  return replacement;
+  return queueEdit(() => replacePieces(textbox, replace));
 }
 
 /**
@@ -364,10 +494,10 @@ async function replacePieces(
     const from = start + skipStart;
     if (!selectText(textbox, from + kept, pieceEnd - skipEnd)) return;
     const middle = newText.slice(skipStart, newText.length - skipEnd);
-    if (!(await replaceAndWait(textbox, middle))) return;
+    if (!(await insertAndWait(textbox, middle))) return;
     if (kept) {
       if (!selectText(textbox, from, from + kept)) return;
-      if (!(await replaceAndWait(textbox, ""))) return;
+      if (!(await insertAndWait(textbox, ""))) return;
     }
   }
   const newLength = textbox.textContent?.length ?? 0;
@@ -393,23 +523,30 @@ function followsInline(node: Text, textbox: HTMLElement) {
 }
 
 /**
- * Replaces the selection, then waits for the editor to handle the change.
- * Returns false if the text didn't change, since going on could mix up the text.
+ * Makes an edit, then waits for the editor to handle the change.
+ * Returns false if nothing changed, since going on could mix up the text.
  */
-async function replaceAndWait(textbox: HTMLElement, text: string) {
-  const before = textbox.textContent;
-  insertTextboxValue(textbox, text);
+async function editAndWait(textbox: HTMLElement, edit: () => void) {
+  // A new line can add an element without changing the text
+  const snapshot = () =>
+    `${textbox.getElementsByTagName("*").length} ${textbox.textContent}`;
+  const before = snapshot();
+  edit();
   await Promise.resolve();
-  if (textbox.textContent !== before) return true;
+  if (snapshot() !== before) return true;
 
   // Slate draws its change later, and ignores new selections until just after
   const deadline = performance.now() + 500;
-  while (textbox.textContent === before) {
+  while (snapshot() === before) {
     if (performance.now() > deadline) return false;
     await wait(0);
   }
   await wait(0);
   return true;
+}
+
+function insertAndWait(textbox: HTMLElement, text: string) {
+  return editAndWait(textbox, () => insertTextboxValue(textbox, text));
 }
 
 function wait(ms: number) {
@@ -466,168 +603,112 @@ export function updateTextboxSelection(
 
     textbox.focus();
 
-    const { node: startNode, nodeOffset: startOffset } = getNodeAtOffset(
-      textbox,
-      selectionStart,
-    );
-    const { node: endNode, nodeOffset: endOffset } = getNodeAtOffset(
-      textbox,
-      selectionEnd,
-    );
-
-    if (!startNode || !endNode) return;
+    const { nodes } = readText(textbox);
+    const endNode = nodes.find(({ end }) => selectionEnd <= end);
+    if (!endNode) return;
+    const startNode =
+      selectionStart === selectionEnd
+        ? endNode
+        : (nodes.find(({ end }) => selectionStart < end) ?? endNode);
 
     const range = document.createRange();
-    range.setStart(startNode, startOffset);
-    range.setEnd(endNode, endOffset);
+    range.setStart(...getPoint(startNode, selectionStart));
+    range.setEnd(...getPoint(endNode, selectionEnd));
 
     selection.removeAllRanges();
     selection.addRange(range);
 
-    textbox.dispatchEvent(new Event("selectionchange", { bubbles: true }));
+    // On the document, since React ignores it elsewhere and Draft.js would
+    // edit the old selection
+    document.dispatchEvent(new Event("selectionchange"));
   }
 }
 
-/**
- * Returns the character offset for a given node and offset within it.
- */
-function getNodeOffset(
-  root: HTMLElement,
-  node: Node,
-  nodeOffset: number,
-): number {
-  let totalOffset = 0;
-  const boundary = document.createRange();
-  boundary.setStart(node, nodeOffset);
-
-  // Create a walker that traverses text nodes and <br> elements
-  const walker = document.createTreeWalker(
-    root,
-    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
-    {
-      acceptNode(n) {
-        if (n.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
-        if (
-          n.nodeType === Node.ELEMENT_NODE &&
-          (n as Element).tagName === "BR"
-        ) {
-          return NodeFilter.FILTER_ACCEPT;
-        }
-        return NodeFilter.FILTER_SKIP;
-      },
-    },
-  );
-
-  // Walk the tree until the target node is found
-  while (walker.nextNode()) {
-    const curr = walker.currentNode;
-
-    if (curr === node) {
-      return totalOffset + nodeOffset;
-    }
-    // The target can be an element (Firefox's Ctrl+A), which the walker never visits
-    if (boundary.comparePoint(curr, 0) > 0) return totalOffset;
-
-    // Add the length of the text node to the total offset
-    if (curr.nodeType === Node.TEXT_NODE) {
-      totalOffset += (curr as Text).length;
-    } else if (
-      curr.nodeType === Node.ELEMENT_NODE &&
-      (curr as Element).tagName === "BR"
-    ) {
-      totalOffset += 1; // Treat <br> as one character
-    }
-  }
-
-  // If target node is not found, return total offset
-  return totalOffset;
-}
+type TextPosition = { node: Text | HTMLBRElement; start: number; end: number };
 
 /**
- * Returns the node and offset within it corresponding to a given character offset.
+ * Reads the text of a rich text editor with one "\n" between lines, however
+ * they're made, and where each text node and <br> is in it.
  */
-function getNodeAtOffset(
-  root: HTMLElement,
-  offset: number,
-): { node: Text | Element | null; nodeOffset: number } {
-  let runningTotal = 0;
+function readText(root: HTMLElement) {
+  let text = "";
+  let newLine = false;
+  const nodes: TextPosition[] = [];
 
-  // Create a walker that traverses text nodes and <br> elements
-  const walker = document.createTreeWalker(
-    root,
-    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
-    {
-      acceptNode(n) {
-        if (n.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
-        if (
-          n.nodeType === Node.ELEMENT_NODE &&
-          (n as Element).tagName === "BR"
-        ) {
-          return NodeFilter.FILTER_ACCEPT;
-        }
-        return NodeFilter.FILTER_SKIP;
-      },
-    },
-  );
+  const add = (node: Text | HTMLBRElement, content: string) => {
+    if (newLine) text += "\n";
+    newLine = false;
+    nodes.push({ node, start: text.length, end: text.length + content.length });
+    text += content;
+  };
 
-  // Walk the tree until the offset falls within this text node
-  while (walker.nextNode()) {
-    const curr = walker.currentNode;
-
-    if (curr.nodeType === Node.TEXT_NODE) {
-      const txtLen = (curr as Text).length;
-      if (runningTotal + txtLen >= offset) {
-        return {
-          node: curr as Text,
-          nodeOffset: offset - runningTotal,
-        };
+  const visit = (parent: Element) => {
+    for (const node of parent.childNodes) {
+      if (node instanceof Text) {
+        const content = getRenderedText(node, parent);
+        if (content) add(node, content);
+      } else if (node instanceof HTMLBRElement) {
+        // Only starts a line if something follows, since editors end lines with one
+        add(node, "");
+        newLine = true;
+      } else if (node instanceof Element) {
+        const { display } = getComputedStyle(node);
+        if (display === "none") continue;
+        const isBlock = !/^(inline|contents)/.test(display);
+        if (isBlock && nodes.length) newLine = true;
+        visit(node);
+        if (isBlock && nodes.length) newLine = true;
       }
-      runningTotal += txtLen;
-    } else if (
-      curr.nodeType === Node.ELEMENT_NODE &&
-      (curr as Element).tagName === "BR"
-    ) {
-      if (runningTotal + 1 > offset) {
-        return { node: curr as Element, nodeOffset: 0 };
-      }
-      runningTotal += 1; // Treat <br> as one character
     }
-  }
+  };
+  visit(root);
 
-  // If offset is beyond content length, return null/default
-  return { node: null, nodeOffset: 0 };
+  return { text, nodes };
 }
 
-/**
- * Converts a UTF-16 string index to a Unicode character index.
- */
-function strToCharIdx(text: string, stringIndex: number): number {
-  let charCount = 0;
-  let strIdx = 0;
-  const len = text.length;
-
-  while (strIdx < stringIndex && strIdx < len) {
-    const codePoint = text.codePointAt(strIdx);
-    if (codePoint === undefined) break;
-    strIdx += codePoint > 0xffff ? 2 : 1;
-    charCount++;
+function getRenderedText(node: Text, parent: Element): string {
+  const text = node.data.replaceAll("\u00a0", " ");
+  if (!text.trim()) {
+    // Spaces between tags aren't drawn
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    if (!range.getClientRects().length) return "";
   }
-
-  return charCount;
+  return !text.includes("\n") ||
+    /pre|break/.test(getComputedStyle(parent).whiteSpace)
+    ? text
+    : text.replaceAll("\n", " ");
 }
 
-/**
- * Converts a Unicode character index to a UTF-16 string index.
- */
-function charToStrIdx(text: string, charIdx: number): number {
-  let strIdx = 0;
-  let count = 0;
+/** Returns the position in the text of `readText` for a point in the page */
+function getPosition(nodes: TextPosition[], container: Node, offset: number) {
+  const own = nodes.find(({ node }) => node === container);
+  if (own) return Math.min(own.start + offset, own.end);
 
-  for (const char of text) {
-    if (count === charIdx) break;
-    strIdx += char.length;
-    count++;
-  }
+  const point = document.createRange();
+  point.setStart(container, offset);
+  const nextIndex = nodes.findIndex(
+    ({ node }) => point.comparePoint(node, 0) > 0,
+  );
+  const next = nodes[nextIndex];
+  const previous = nodes.at(nextIndex === -1 ? -1 : nextIndex - 1);
+  // Between two lines, the point belongs to the one it's inside of
+  if (next && (nextIndex === 0 || container.contains(next.node)))
+    return next.start;
+  return previous?.end ?? 0;
+}
 
-  return strIdx;
+/** Returns the point in the page for a position in the text of `readText` */
+function getPoint(
+  { node, start }: TextPosition,
+  position: number,
+): [Node, number] {
+  // Text can't be added inside a mention, only around it
+  const mention = node.parentElement?.closest('[contenteditable="false"]');
+  const outer = mention ?? node;
+  if (outer instanceof Text) return [outer, Math.max(0, position - start)];
+
+  const parent = outer.parentNode ?? outer;
+  const index = Array.from(parent.childNodes).indexOf(outer as ChildNode);
+  return [parent, position > start ? index + 1 : index];
 }
