@@ -311,15 +311,13 @@ export async function replaceSelectedText(
     const kept = skipStart ? 0 : keep.length;
     const from = start + skipStart;
     if (!selectText(textbox, from + kept, pieceEnd - skipEnd)) return;
-    insertTextboxValue(
+    await replaceAndWait(
       textbox,
       newText.slice(skipStart, newText.length - skipEnd),
     );
-    await editorUpdate();
     if (kept) {
       if (!selectText(textbox, from, from + kept)) return;
-      insertTextboxValue(textbox, "");
-      await editorUpdate();
+      await replaceAndWait(textbox, "");
     }
   }
   const newLength = textbox.textContent?.length ?? 0;
@@ -345,11 +343,24 @@ function followsInline(node: Text, textbox: HTMLElement) {
 }
 
 /**
- * Lets the editor handle the last change. A microtask runs before the browser
- * can draw or handle a key, so all the pieces change at once.
+ * Replaces the selection, then lets the editor handle the change. A microtask
+ * runs before the browser can draw or handle a key, so all the pieces change at once.
  */
-function editorUpdate() {
-  return Promise.resolve();
+async function replaceAndWait(textbox: HTMLElement, text: string) {
+  const before = textbox.textContent;
+  insertTextboxValue(textbox, text);
+  await Promise.resolve();
+  if (textbox.textContent !== before) return;
+
+  // Slate draws its change later, and ignores new selections until just after
+  for (let i = 0; i < 20 && textbox.textContent === before; i++) {
+    await nextTask();
+  }
+  await nextTask();
+}
+
+function nextTask() {
+  return new Promise((resolve) => setTimeout(resolve));
 }
 
 function getTextNodes(root: HTMLElement): Text[] {
