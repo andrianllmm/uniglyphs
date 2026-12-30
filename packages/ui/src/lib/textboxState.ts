@@ -173,7 +173,7 @@ export function insertTextboxValue(textbox: TextboxElement, text: string) {
     // those editors commit their model change asynchronously (on the next render),
     // so no synchronous check can tell whether they already handled it.
     // Synthetic events are also untrusted, so they never trigger the native insertion on their own.
-    if (execInsertText(text)) return;
+    if (execInsertText(textbox, text)) return;
 
     // Fallback for the rare element where execCommand is unavailable or refuses the edit.
     // Nothing was inserted, so doing it by hand and announcing it with a synthetic "input" is safe here.
@@ -216,17 +216,30 @@ export function insertTextboxValue(textbox: TextboxElement, text: string) {
  * so the browser performs (and announces) the edit itself.
  * Returns whether the edit was carried out.
  */
-function execInsertText(text: string): boolean {
+function execInsertText(textbox: HTMLElement, text: string): boolean {
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0) return false;
+
+  // With nothing selected, "delete" would eat the preceding character
+  if (text === "" && selection.isCollapsed) return true;
+
+  // Slate only saves edits it hears about through "beforeinput". Firefox sends it
+  // when an extension calls execCommand, and a second one would repeat the edit.
+  if (!navigator.userAgent.includes("Firefox")) {
+    const beforeInput = new InputEvent("beforeinput", {
+      bubbles: true,
+      cancelable: true,
+      inputType: text ? "insertText" : "deleteContentBackward",
+      data: text || null,
+    });
+    // An editor that cancels it has made the edit itself
+    if (!textbox.dispatchEvent(beforeInput)) return true;
+  }
 
   try {
     if (text === "") {
       // insertText with an empty string is a no-op in some engines,
       // so clear the selection explicitly
-      // but only when something is actually selected,
-      // since "delete" on a collapsed caret would eat the preceding character
-      if (selection.isCollapsed) return true;
       return document.execCommand("delete");
     }
 
