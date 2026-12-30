@@ -314,7 +314,7 @@ export async function replaceSelectedText(
     await editorUpdate();
     if (kept) {
       if (!selectText(textbox, from, from + kept)) return;
-      document.execCommand("delete");
+      insertTextboxValue(textbox, "");
       await editorUpdate();
     }
     end += newText.length - text.length;
