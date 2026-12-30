@@ -152,8 +152,10 @@ function getEmptyCaretRect({ startContainer: node, startOffset }: Range) {
   const text = rects[rects.length - 1];
   if (text) return new DOMRect(text.right, text.top);
   if (!(previous instanceof Element)) return;
+  // Text sits at the bottom of an image, so go up by about one letter
   const { right, bottom } = previous.getBoundingClientRect();
-  return new DOMRect(right, bottom);
+  const { fontSize } = getComputedStyle(previous);
+  return new DOMRect(right, bottom - parseFloat(fontSize));
 }
 
 /**
