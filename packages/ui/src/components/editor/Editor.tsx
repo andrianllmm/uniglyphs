@@ -54,7 +54,11 @@ export function Editor({
   const handlePaste = () => {
     try {
       navigator.clipboard.readText().then((text) => {
-        pushUndoState(value);
+        const textArea = textAreaRef.current;
+        if (!textArea) return;
+        // The text may have changed since the click, while reading the clipboard
+        if (typingTimeout.current) clearTimeout(typingTimeout.current);
+        pushUndoState(textArea.value);
         setValue(text);
       });
     } catch (error) {
