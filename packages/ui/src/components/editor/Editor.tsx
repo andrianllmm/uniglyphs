@@ -113,10 +113,12 @@ export function Editor({
       input.length <= MAX_CHAR_COUNT ? input : input.slice(0, MAX_CHAR_COUNT);
 
     // Toolbar and list edits aren't typed, so they get their own undo step
-    if (!e.nativeEvent.isTrusted) saveTyping();
+    const isTyped = e.nativeEvent.isTrusted;
+    if (!isTyped) saveTyping();
     if (typingTimeout.current) clearTimeout(typingTimeout.current);
     else textBeforeTyping.current = value;
     typingTimeout.current = setTimeout(saveTyping, 200);
+    if (!isTyped) saveTyping();
     redoStack.current = [];
 
     setValue(text);
@@ -125,7 +127,6 @@ export function Editor({
   const handleToolbarInsertText = () => {
     const textArea = textAreaRef.current;
     if (!textArea) return;
-    pushUndoState(textArea.value);
     setValue(textArea.value);
   };
 
