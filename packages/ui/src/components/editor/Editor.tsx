@@ -112,22 +112,21 @@ export function Editor({
     const text =
       input.length <= MAX_CHAR_COUNT ? input : input.slice(0, MAX_CHAR_COUNT);
 
-    // Toolbar and list edits aren't typed, so they get their own undo step
-    const isTyped = e.nativeEvent.isTrusted;
-    if (!isTyped) saveTyping();
-    if (typingTimeout.current) clearTimeout(typingTimeout.current);
-    else textBeforeTyping.current = value;
-    typingTimeout.current = setTimeout(saveTyping, 200);
-    if (!isTyped) saveTyping();
-    redoStack.current = [];
+    // Nothing fits once the text is full
+    if (text === value) return;
+
+    if (e.nativeEvent.isTrusted) {
+      if (typingTimeout.current) clearTimeout(typingTimeout.current);
+      else textBeforeTyping.current = value;
+      typingTimeout.current = setTimeout(saveTyping, 200);
+      redoStack.current = [];
+    } else {
+      // Toolbar and list edits aren't typed, so they get their own undo step
+      saveTyping();
+      pushUndoState(value);
+    }
 
     setValue(text);
-  };
-
-  const handleToolbarInsertText = () => {
-    const textArea = textAreaRef.current;
-    if (!textArea) return;
-    setValue(textArea.value);
   };
 
   const actions = getEditorActions(
@@ -220,10 +219,7 @@ export function Editor({
   return (
     <div className={cn("flex flex-col gap-8", className)}>
       <ToolbarStateProvider textboxRef={textAreaRef} offset={toolbarOffset}>
-        <ToolbarProvider
-          textboxRef={textAreaRef}
-          onInsertText={handleToolbarInsertText}
-        >
+        <ToolbarProvider textboxRef={textAreaRef}>
           <Toolbar className={cn(toolbarClassName)} {...restToolbarProps} />
         </ToolbarProvider>
       </ToolbarStateProvider>
@@ -232,7 +228,7 @@ export function Editor({
         ref={textAreaRef}
         value={value}
         onChange={handleTextareaChange}
-        onBlur={() => pushUndoState(value)}
+        onBlur={saveTyping}
         placeholder="Type something..."
         className={cn(
           "border-transparent focus-visible:border-transparent focus-visible:ring-0 p-0 rounded-none",
