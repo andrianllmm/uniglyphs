@@ -75,9 +75,9 @@ styling sticks no matter where you paste it.
   for bold or <kbd>Ctrl</kbd>+<kbd>I</kbd> for italic to format text faster.
   Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd> in a text box to show or
   hide the inline toolbar.
-- **Toolbar Settings**: open the popup and click the gear to choose when the
-  inline toolbar appears, show a 𝔘 button while it's hidden, or change its
-  shortcut.
+- **Toolbar Settings**: open the popup and click the gear to turn the extension
+  off on websites, choose when the inline toolbar appears, show a 𝔘 button while
+  it's hidden, or change its shortcut.
 - **Persistent State**: keeps your text and settings, so you can pick up where
   you left off even if you close the tab.
 

@@ -152,12 +152,22 @@ function getEmptyCaretRect({ startContainer: node, startOffset }: Range) {
     // The first rect is the first line, if it wraps
     const rect = element?.getClientRects()[0];
     if (!element || !rect) return;
-    const { paddingLeft, paddingRight, paddingTop, textAlign, direction } =
-      getComputedStyle(element);
+    const {
+      display,
+      paddingLeft,
+      paddingRight,
+      paddingTop,
+      textAlign,
+      direction,
+    } = getComputedStyle(element);
     const top = rect.top + parseFloat(paddingTop);
     const left = rect.left + parseFloat(paddingLeft);
-    if (!next) {
-      // Nothing inside, so the caret is where the first letter would be aligned
+    // On an empty line, the caret is where the first letter would be aligned
+    const isEmptyLine =
+      !display.startsWith("inline") &&
+      !element.textContent &&
+      !element.querySelector("img");
+    if (isEmptyLine) {
       const right = rect.right - parseFloat(paddingRight);
       const rightAligned =
         direction === "rtl" ? /right|start|justify/ : /right|end/;

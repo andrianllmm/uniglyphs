@@ -42,6 +42,17 @@ export function Settings({ onBack }: { onBack: () => void }) {
 
       {settings && (
         <main className="grow min-h-104 px-4 divide-y">
+          <SettingRow
+            title="Use on websites"
+            description="Off gives sites their shortcuts back"
+          >
+            <Switch
+              label="Use on websites"
+              checked={settings.enabled}
+              onChange={(enabled) => update({ enabled })}
+            />
+          </SettingRow>
+
           <SettingRow title="Show toolbar" description="On social sites">
             <ToggleGroup
               type="single"
@@ -70,13 +81,10 @@ export function Settings({ onBack }: { onBack: () => void }) {
             title="Show 𝔘 button"
             description="When the toolbar is hidden"
           >
-            <input
-              type="checkbox"
-              role="switch"
-              aria-label="Show 𝔘 button"
+            <Switch
+              label="Show 𝔘 button"
               checked={settings.showButton}
-              onChange={(e) => update({ showButton: e.target.checked })}
-              className="appearance-none shrink-0 h-6 w-10 rounded-full p-0.5 cursor-pointer bg-muted-foreground/60 checked:bg-primary transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 before:block before:size-5 before:rounded-full before:bg-background before:transition-transform checked:before:translate-x-4"
+              onChange={(showButton) => update({ showButton })}
             />
           </SettingRow>
 
@@ -119,6 +127,27 @@ function SettingRow({
       </div>
       {children}
     </div>
+  );
+}
+
+function Switch({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <input
+      type="checkbox"
+      role="switch"
+      aria-label={label}
+      checked={checked}
+      onChange={(e) => onChange(e.target.checked)}
+      className="appearance-none shrink-0 h-6 w-10 rounded-full p-0.5 cursor-pointer bg-muted-foreground/60 checked:bg-primary transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 before:block before:size-5 before:rounded-full before:bg-background before:transition-transform checked:before:translate-x-4"
+    />
   );
 }
 

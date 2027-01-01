@@ -51,9 +51,7 @@ export function App({ portalContainer }: { portalContainer: HTMLElement }) {
       moveToolbar(portalContainer, null);
     });
 
-    const handleFocus = (event: FocusEvent) => {
-      const target = event.target;
-
+    const activate = (target: EventTarget | null) => {
       if ((target && isTextInput(target)) || isContentEditable(target)) {
         textboxRef.current = target;
         const dialog = moveToolbar(portalContainer, target);
@@ -62,6 +60,9 @@ export function App({ portalContainer }: { portalContainer: HTMLElement }) {
         setIsActive(true);
       }
     };
+    const handleFocus = (event: FocusEvent) => activate(event.target);
+    // The page may have focused a textbox before this script started
+    activate(document.activeElement);
     document.addEventListener("focus", handleFocus, true);
     return () => {
       document.removeEventListener("focus", handleFocus, true);
@@ -69,7 +70,7 @@ export function App({ portalContainer }: { portalContainer: HTMLElement }) {
     };
   }, [portalContainer]);
 
-  if (!isActive || !settings) return null;
+  if (!isActive || !settings?.enabled) return null;
 
   return (
     <Providers>
