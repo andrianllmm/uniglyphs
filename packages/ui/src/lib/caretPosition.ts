@@ -152,12 +152,20 @@ function getEmptyCaretRect({ startContainer: node, startOffset }: Range) {
     // The first rect is the first line, if it wraps
     const rect = element?.getClientRects()[0];
     if (!element || !rect) return;
-    const { left, top } = rect;
-    const { paddingLeft, paddingTop } = getComputedStyle(element);
-    return new DOMRect(
-      left + parseFloat(paddingLeft),
-      top + parseFloat(paddingTop),
-    );
+    const { paddingLeft, paddingRight, paddingTop, textAlign, direction } =
+      getComputedStyle(element);
+    const top = rect.top + parseFloat(paddingTop);
+    const left = rect.left + parseFloat(paddingLeft);
+    if (!next) {
+      // Nothing inside, so the caret is where the first letter would be aligned
+      const right = rect.right - parseFloat(paddingRight);
+      const rightAligned =
+        direction === "rtl" ? /right|start|justify/ : /right|end/;
+      if (textAlign.includes("center"))
+        return new DOMRect((left + right) / 2, top);
+      if (rightAligned.test(textAlign)) return new DOMRect(right, top);
+    }
+    return new DOMRect(left, top);
   }
 
   // At the end, like after a mention or an image
