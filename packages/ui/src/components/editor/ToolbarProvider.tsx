@@ -56,13 +56,13 @@ function getBlockRange(text: string, lineStart: number, lineEnd: number) {
 }
 
 // Reflows the list block around [lineStart, lineEnd), writes it into the
-// textbox, and returns the cursor position at the end of the target line
+// textbox, and moves the cursor to the end of the target line
 async function reflowBlockAndLocateLineEnd(
   textbox: TextboxElement,
   text: string,
   lineStart: number,
   lineEnd: number,
-): Promise<number> {
+): Promise<void> {
   const { blockStart, blockEnd } = getBlockRange(text, lineStart, lineEnd);
   const blockText = text.slice(blockStart, blockEnd);
   const reflowed = reflowListMarkers(blockText);
@@ -76,12 +76,10 @@ async function reflowBlockAndLocateLineEnd(
     linesBefore.reduce((sum, l) => sum + l.length + 1, 0) + targetLine.length;
   const finalCursorPos = blockStart + relEnd;
 
-  await replaceLines(textbox, blockStart, blockEnd, reflowed);
+  if (!(await replaceLines(textbox, blockStart, blockEnd, reflowed))) return;
   // Collapse synchronously - a keystroke landing before an async restore
   // would replace the whole selected block instead of just the cursor
   updateTextboxSelection(textbox, finalCursorPos, finalCursorPos);
-
-  return finalCursorPos;
 }
 
 export type ToolbarContextType = {
@@ -146,9 +144,15 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
         newLineEnd,
       );
       // Selected lines stay selected, so the same button can undo it
-      start = state.selectionStart === state.selectionEnd ? end : newLineStart;
+      start = state.line.includes("\n")
+        ? newLineStart
+        : Math.min(
+            Math.max(state.selectionStart + delta, newLineStart),
+            newLineEnd,
+          );
 
-      await replaceLines(textbox, state.lineStart, state.lineEnd, text);
+      const { lineStart, lineEnd } = state;
+      if (!(await replaceLines(textbox, lineStart, lineEnd, text))) return;
     } else {
       start = state.selectionStart;
       end = start + text.length;
@@ -211,7 +215,7 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
     const textbox = textboxRef.current;
     if (!textbox) return;
 
-    void queueEdit(async () => {
+    void queueEdit(textbox, async () => {
       const { line } = getTextboxState(textbox);
       const toggled =
         listStyle === "checklist"
@@ -337,7 +341,7 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
       event.preventDefault();
       event.stopPropagation();
 
-      void queueEdit(async () => {
+      void queueEdit(textbox, async () => {
         const direction = event.shiftKey ? -1 : 1;
         const { text, lineStart, lineEnd, selectionStart, selectionEnd } =
           getTextboxState(textbox);
@@ -366,7 +370,8 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
           blockText.slice(relEnd);
         const reflowed = reflowListMarkers(newBlockText);
 
-        await replaceLines(textbox, blockStart, blockEnd, reflowed);
+        if (!(await replaceLines(textbox, blockStart, blockEnd, reflowed)))
+          return;
 
         const targetLineIndex =
           blockText.slice(0, relStart).split("\n").length - 1;
@@ -426,20 +431,25 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
       const textbox = textboxRef.current;
       if (!textbox || document.activeElement !== textbox) return;
 
-      const state = getTextboxState(textbox);
-      if (state.selectionStart !== state.selectionEnd) return;
-
-      const continuation = getListContinuation(state.line);
-      if (!continuation) return;
+      const getContinuation = () => {
+        const { line, selectionStart, selectionEnd } = getTextboxState(textbox);
+        return selectionStart === selectionEnd && getListContinuation(line);
+      };
+      // In the middle of an edit, Enter could send a half-changed message
+      if (!isEditingText() && !getContinuation()) return;
 
       event.preventDefault();
       event.stopPropagation();
 
-      void queueEdit(async () => {
+      void queueEdit(textbox, async () => {
+        // Read again, since an edit before this one may have changed the text
+        const continuation = getContinuation();
+        if (!continuation) return;
+
         if ("empty" in continuation) {
           // Exit the list: clear the (empty) item's marker, no line break added
-          const { lineStart } = state;
-          await replaceLines(textbox, state.lineStart, state.lineEnd, "");
+          const { lineStart, lineEnd } = getTextboxState(textbox);
+          if (!(await replaceLines(textbox, lineStart, lineEnd, ""))) return;
           updateTextboxSelection(textbox, lineStart, lineStart);
 
           setTimeout(() => {
@@ -449,7 +459,7 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
           return;
         }
 
-        await insertLine(textbox, continuation.prefix);
+        if (!(await insertLine(textbox, continuation.prefix))) return;
 
         // Reflow so numbered/lettered siblings after this new line stay sequenced
         const { text, lineStart, lineEnd } = getTextboxState(textbox);

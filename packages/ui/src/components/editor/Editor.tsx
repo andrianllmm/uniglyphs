@@ -64,7 +64,9 @@ export function Editor({
   const handlePaste = async () => {
     try {
       const text = await navigator.clipboard.readText();
-      if (textAreaRef.current) insertTextboxValue(textAreaRef.current, text);
+      // Empty if an image was copied, which shouldn't delete the selected text
+      if (text && textAreaRef.current)
+        insertTextboxValue(textAreaRef.current, text);
     } catch (error) {
       console.error("Failed to paste text from clipboard:", error);
     }

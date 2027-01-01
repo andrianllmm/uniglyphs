@@ -209,17 +209,20 @@ function insertText(textbox: TextboxElement, text: string) {
  * Replaces the text between two positions. In rich text editors, only the part
  * of each line that differs is replaced, so paragraphs and formatting stay.
  * `newText` must have as many lines as the text it replaces.
+ * Returns false if it stopped, like when the focus moved somewhere else.
  */
 export async function replaceLines(
   textbox: TextboxElement,
   start: number,
   end: number,
   newText: string,
-) {
+): Promise<boolean> {
   if (isTextInput(textbox)) {
+    // An edit that changes nothing would still be a step to undo
+    if (textbox.value.slice(start, end) === newText) return true;
     updateTextboxSelection(textbox, start, end);
     insertTextboxValue(textbox, newText);
-    return;
+    return true;
   }
 
   const oldLines = readText(textbox).text.slice(start, end).split("\n");
@@ -238,24 +241,35 @@ export async function replaceLines(
         same++;
       updateTextboxSelection(textbox, lineStart, lineEnd - same);
       const changed = newLine.slice(0, newLine.length - same);
-      if (!(await insertAndWait(textbox, changed))) return;
+      if (!(await insertAndWait(textbox, changed))) return false;
+      if (!isFocused(textbox)) return false;
     }
     lineEnd = lineStart - 1;
   }
+  return true;
 }
 
-/** Starts a new line with `prefix` at the cursor, and moves the cursor after it */
-export async function insertLine(textbox: TextboxElement, prefix: string) {
+/**
+ * Starts a new line with `prefix` at the cursor, and moves the cursor after it.
+ * Returns false if it stopped.
+ */
+export async function insertLine(
+  textbox: TextboxElement,
+  prefix: string,
+): Promise<boolean> {
   const { selectionStart } = getTextboxState(textbox);
 
   if (isTextInput(textbox)) {
     insertTextboxValue(textbox, "\n" + prefix);
   } else {
-    if (!(await editAndWait(textbox, () => pressShiftEnter(textbox)))) return;
+    const added = await editAndWait(textbox, () => pressShiftEnter(textbox));
+    if (!added || !isFocused(textbox)) return false;
     await insertAndWait(textbox, prefix);
+    if (!isFocused(textbox)) return false;
   }
   const position = selectionStart + 1 + prefix.length;
   updateTextboxSelection(textbox, position, position);
+  return true;
 }
 
 /**
@@ -390,12 +404,18 @@ export const isEditingText = () => isEditing;
 
 /**
  * Runs an edit that takes several steps. Waits for the previous one, since that
- * one still has to put the selection back.
+ * one still has to put the selection back. Skipped if the focus has moved by then.
  */
-export function queueEdit(edit: () => Promise<void>): Promise<void> {
+export function queueEdit(
+  textbox: TextboxElement,
+  edit: () => Promise<void>,
+): Promise<void> {
+  // A toolbar button can have it
+  textbox.focus();
   let start = 0;
   const current = lastEdit.then(async () => {
     start = performance.now();
+    if (!isFocused(textbox)) return;
     isEditing = true;
     try {
       await edit();
@@ -410,12 +430,16 @@ export function queueEdit(edit: () => Promise<void>): Promise<void> {
   return current;
 }
 
+function isFocused(textbox: TextboxElement) {
+  return document.activeElement === textbox;
+}
+
 /** Replaces the selected text of a contenteditable */
 export function replaceSelectedText(
   textbox: HTMLElement,
   replace: (text: string) => string,
 ): Promise<void> {
-  return queueEdit(() => replacePieces(textbox, replace));
+  return queueEdit(textbox, () => replacePieces(textbox, replace));
 }
 
 /**
@@ -471,7 +495,6 @@ async function replacePieces(
     position += node.length;
   }
 
-  textbox.focus();
   if (selectionStart === undefined || !pieces.length) return;
 
   // Counted from the end, since browsers can drop a last "\n" while inserting
@@ -565,7 +588,7 @@ function getTextNodes(root: HTMLElement): Text[] {
  * Returns false if the page removed that text or moved the focus in the meantime.
  */
 function selectText(root: HTMLElement, start: number, end: number): boolean {
-  if (document.activeElement !== root) return false;
+  if (!isFocused(root)) return false;
   const range = document.createRange();
   let position = 0;
   let started = false;
