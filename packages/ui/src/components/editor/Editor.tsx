@@ -42,6 +42,15 @@ export function Editor({
   const redoStack = useRef<string[]>([]);
 
   const typingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const textBeforeTyping = useRef("");
+
+  // Runs once typing pauses, or earlier if something else changes the text
+  const saveTyping = useCallback(() => {
+    if (!typingTimeout.current) return;
+    clearTimeout(typingTimeout.current);
+    typingTimeout.current = null;
+    undoStack.current.push(textBeforeTyping.current);
+  }, []);
 
   const handleCopy = () => {
     try {
@@ -53,7 +62,14 @@ export function Editor({
 
   const handlePaste = () => {
     try {
-      navigator.clipboard.readText().then(setValue);
+      navigator.clipboard.readText().then((text) => {
+        const textArea = textAreaRef.current;
+        if (!textArea) return;
+        // The text may have changed since the click, while reading the clipboard
+        saveTyping();
+        pushUndoState(textArea.value);
+        setValue(text);
+      });
     } catch (error) {
       console.error("Failed to paste text from clipboard:", error);
     }
@@ -65,12 +81,13 @@ export function Editor({
     setFontSize((prevSize) => Math.max(prevSize - 2, MIN_FONT_SIZE));
 
   const undo = useCallback(() => {
+    saveTyping();
     if (undoStack.current.length > 0) {
       const prev = undoStack.current.pop()!;
       redoStack.current.push(value);
       setValue(prev);
     }
-  }, [value]);
+  }, [value, saveTyping]);
 
   const redo = useCallback(() => {
     if (redoStack.current.length > 0) {
@@ -95,19 +112,21 @@ export function Editor({
     const text =
       input.length <= MAX_CHAR_COUNT ? input : input.slice(0, MAX_CHAR_COUNT);
 
-    if (typingTimeout.current) clearTimeout(typingTimeout.current);
-    typingTimeout.current = setTimeout(() => {
+    // Nothing fits once the text is full
+    if (text === value) return;
+
+    if (e.nativeEvent.isTrusted) {
+      if (typingTimeout.current) clearTimeout(typingTimeout.current);
+      else textBeforeTyping.current = value;
+      typingTimeout.current = setTimeout(saveTyping, 200);
+      redoStack.current = [];
+    } else {
+      // Toolbar and list edits aren't typed, so they get their own undo step
+      saveTyping();
       pushUndoState(value);
-    }, 200);
+    }
 
     setValue(text);
-  };
-
-  const handleToolbarInsertText = () => {
-    const textArea = textAreaRef.current;
-    if (!textArea) return;
-    pushUndoState(textArea.value);
-    setValue(textArea.value);
   };
 
   const actions = getEditorActions(
@@ -200,10 +219,7 @@ export function Editor({
   return (
     <div className={cn("flex flex-col gap-8", className)}>
       <ToolbarStateProvider textboxRef={textAreaRef} offset={toolbarOffset}>
-        <ToolbarProvider
-          textboxRef={textAreaRef}
-          onInsertText={handleToolbarInsertText}
-        >
+        <ToolbarProvider textboxRef={textAreaRef}>
           <Toolbar className={cn(toolbarClassName)} {...restToolbarProps} />
         </ToolbarProvider>
       </ToolbarStateProvider>
@@ -212,7 +228,7 @@ export function Editor({
         ref={textAreaRef}
         value={value}
         onChange={handleTextareaChange}
-        onBlur={() => pushUndoState(value)}
+        onBlur={saveTyping}
         placeholder="Type something..."
         className={cn(
           "border-transparent focus-visible:border-transparent focus-visible:ring-0 p-0 rounded-none",
@@ -243,6 +259,8 @@ export function Editor({
                 variant="ghost"
                 className="p-1 w-fit h-fit"
                 title={`${label} (${hotkey})`}
+                // Keep focus in the text, since shortcuts only work there
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={handler}
               >
                 {<Icon />}

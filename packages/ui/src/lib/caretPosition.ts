@@ -107,7 +107,7 @@ export function getPosInInput(
 
 /**
  * Chromium can't measure a caret next to a "\n" in text, so measure the "\n".
- * The temporary span below would split the text, which crashes Draft.js.
+ * Inserting something to measure would split the text, which crashes Draft.js.
  */
 function getLineBreakRect({ startContainer, startOffset }: Range) {
   if (!(startContainer instanceof Text) || !startContainer.length) return;
@@ -116,6 +116,60 @@ function getLineBreakRect({ startContainer, startOffset }: Range) {
   range.setStart(startContainer, offset);
   range.setEnd(startContainer, offset + 1);
   return range.getClientRects()[0];
+}
+
+/**
+ * Browsers can't measure a caret with no text next to it, like on an empty line,
+ * so measure what's around it. Inserting something to measure would make editors
+ * or Firefox move focus back to the textbox.
+ */
+function getEmptyCaretRect({ startContainer: node, startOffset }: Range) {
+  // Skip what has no position, like hidden elements or the empty text that
+  // editors leave around mentions. The caret can be inside that text too
+  const hasPosition = (sibling: Node) =>
+    sibling instanceof Element
+      ? sibling.getClientRects().length > 0
+      : sibling instanceof Text && sibling.length > 0;
+  const inText = node instanceof Text;
+  let next = inText ? node.nextSibling : node.childNodes[startOffset];
+  while (next && !hasPosition(next)) next = next.nextSibling;
+  let previous = inText
+    ? node.previousSibling
+    : node.childNodes[startOffset - 1];
+  while (previous && !hasPosition(previous))
+    previous = previous.previousSibling;
+
+  const range = document.createRange();
+  // Before text, like between a mention and the text after it
+  if (next instanceof Text) {
+    range.setStart(next, 0);
+    const rect = getLineBreakRect(range);
+    if (rect) return rect;
+  }
+  if (next instanceof Element || !previous) {
+    const line = next ?? node;
+    const element = line instanceof Element ? line : line.parentElement;
+    // The first rect is the first line, if it wraps
+    const rect = element?.getClientRects()[0];
+    if (!element || !rect) return;
+    const { left, top } = rect;
+    const { paddingLeft, paddingTop } = getComputedStyle(element);
+    return new DOMRect(
+      left + parseFloat(paddingLeft),
+      top + parseFloat(paddingTop),
+    );
+  }
+
+  // At the end, like after a mention or an image
+  range.selectNode(previous);
+  const rects = range.getClientRects();
+  const last = rects[rects.length - 1];
+  const element =
+    previous instanceof Element ? previous : previous.parentElement;
+  if (!last || !element) return;
+  // Text sits at the bottom of an image, so go up by about one letter
+  const { fontSize } = getComputedStyle(element);
+  return new DOMRect(last.right, last.bottom - parseFloat(fontSize));
 }
 
 /**
@@ -141,26 +195,12 @@ export function getPosInContentEditable(
   range.collapse(true);
 
   // Get caret and container rect (object with position and size relative to viewport)
-  let rect = selectionRect ?? range.getBoundingClientRect();
+  let rect: DOMRect | undefined =
+    selectionRect ?? range.getBoundingClientRect();
 
   if (!selectionRect && rect.left === 0 && rect.top === 0) {
-    // Insert temporary span at caret position
-    const tempSpan = document.createElement("span");
-    // Zero-width non-breaking space character, ensures span has width
-    tempSpan.textContent = "\u200B";
-    range.insertNode(tempSpan);
-
-    rect = tempSpan.getBoundingClientRect();
-
-    // Clean up
-    tempSpan.parentNode?.removeChild(tempSpan);
-
-    // Restore selection to after the tempSpan
-    selection.removeAllRanges();
-    const newRange = document.createRange();
-    newRange.setStart(range.startContainer, range.startOffset);
-    newRange.collapse(true);
-    selection.addRange(newRange);
+    rect = getEmptyCaretRect(range);
+    if (!rect) return null;
   }
 
   const containerRect = element.getBoundingClientRect();

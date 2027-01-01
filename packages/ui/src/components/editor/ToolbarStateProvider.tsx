@@ -91,15 +91,12 @@ export function ToolbarStateProvider({
   const handleHiddenChange = useCallback(
     (hidden: boolean) => {
       if (hidden) setSticky(false);
-      if (!showOnSelection) {
-        setHidden(hidden);
-      } else if (hidden) {
-        hide();
-      } else {
-        // It only stays open while the textbox has focus
-        textboxRef.current?.focus();
-        show();
-      }
+      // The button that shows it is gone after, and shortcuts need the focus
+      else textboxRef.current?.focus();
+
+      if (!showOnSelection) setHidden(hidden);
+      else if (hidden) hide();
+      else show();
     },
     [showOnSelection, textboxRef, show, hide],
   );

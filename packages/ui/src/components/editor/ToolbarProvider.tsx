@@ -105,11 +105,10 @@ export const useToolbar = () => {
 type Props = {
   children: React.ReactNode;
   textboxRef: React.RefObject<TextboxElement | null>;
-  onInsertText?: (text: string) => void;
 };
 
-export function ToolbarProvider({ children, textboxRef, onInsertText }: Props) {
-  const { keepDismissed } = useToolbarState();
+export function ToolbarProvider({ children, textboxRef }: Props) {
+  const { toolbarRef, keepDismissed } = useToolbarState();
   const [style, setStyle] = useState<TextStyle>({
     family: "serif",
     bold: false,
@@ -163,8 +162,6 @@ export function ToolbarProvider({ children, textboxRef, onInsertText }: Props) {
       textbox.focus();
       keepDismissed();
     }, 0);
-
-    if (onInsertText) onInsertText(text);
   };
 
   // Apply a text style to the current selection
@@ -283,6 +280,17 @@ export function ToolbarProvider({ children, textboxRef, onInsertText }: Props) {
     });
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      // Leave other fields alone, like a search bar, and the toolbar's open menus
+      const root = toolbarRef.current?.getRootNode();
+      const focused =
+        root instanceof ShadowRoot
+          ? root.activeElement
+          : document.activeElement;
+      const inToolbar =
+        toolbarRef.current?.contains(focused) &&
+        focused?.getAttribute("aria-expanded") !== "true";
+      if (document.activeElement !== textboxRef.current && !inToolbar) return;
+
       const modifiers = [];
       if (event.ctrlKey) modifiers.push("ctrl");
       if (event.metaKey) modifiers.push("meta");
@@ -310,7 +318,7 @@ export function ToolbarProvider({ children, textboxRef, onInsertText }: Props) {
     return () => {
       window.removeEventListener("keydown", handleKeyDown, { capture: true });
     };
-  }, [toolbarData]);
+  }, [toolbarData, textboxRef, toolbarRef]);
 
   const insertTextRef = useRef(insertText);
   insertTextRef.current = insertText;

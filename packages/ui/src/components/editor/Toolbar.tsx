@@ -45,7 +45,7 @@ export function Toolbar({
   className?: string;
 }) {
   const { style, toolbarData, styleSelection, isListActive } = useToolbar();
-  const { hidden, sticky, setHidden, setSticky, toggleHotkey, focusTextbox } =
+  const { hidden, sticky, setHidden, setSticky, focusTextbox } =
     useToolbarState();
   const isHiding = useRef(false);
 
@@ -209,8 +209,8 @@ export function Toolbar({
               className="z-[999999999] text-[14px] gap-[4px]"
               onCloseAutoFocus={(event) => {
                 // After Hide, the options button is gone and can't take focus,
-                // and the hotkey only works from the textbox
-                if (!toggleHotkey || !isHiding.current) return;
+                // and shortcuts only work from the textbox
+                if (!isHiding.current) return;
                 isHiding.current = false;
                 event.preventDefault();
                 focusTextbox();
