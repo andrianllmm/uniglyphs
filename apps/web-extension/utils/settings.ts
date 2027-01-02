@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { storage } from "#imports";
 
 export type ToolbarSettings = {
+  /** Run on websites. When off, they also get their shortcuts back */
+  enabled: boolean;
   /** What makes the toolbar appear in a text box */
   showOn: "highlight" | "focus";
   /** Show the 𝔘 button while the toolbar is hidden */
@@ -15,6 +17,7 @@ export const toolbarSettings = storage.defineItem<ToolbarSettings>(
   "local:toolbar-settings",
   {
     fallback: {
+      enabled: true,
       showOn: "highlight",
       showButton: false,
       hotkey: "Alt+Shift+KeyU",
@@ -27,8 +30,11 @@ export function useToolbarSettings(): ToolbarSettings | null {
   const [settings, setSettings] = useState<ToolbarSettings | null>(null);
 
   useEffect(() => {
-    toolbarSettings.getValue().then(setSettings);
-    return toolbarSettings.watch(setSettings);
+    // Settings saved by an older version don't have the newer ones
+    const update = (saved: ToolbarSettings) =>
+      setSettings({ ...toolbarSettings.fallback, ...saved });
+    toolbarSettings.getValue().then(update);
+    return toolbarSettings.watch(update);
   }, []);
 
   return settings;

@@ -20,11 +20,15 @@ import { getToolbarData, ToolbarData } from "./toolsData";
 import { useToolbarState } from "./ToolbarStateProvider";
 import {
   getTextboxState,
+  isEditingText,
   isTextInput,
   replaceSelectedText,
   TextboxElement,
   updateTextboxSelection,
   insertTextboxValue,
+  insertLine,
+  queueEdit,
+  replaceLines,
 } from "../../lib/textboxState";
 
 // Expands [lineStart, lineEnd) to the surrounding run of non-blank lines,
@@ -52,13 +56,13 @@ function getBlockRange(text: string, lineStart: number, lineEnd: number) {
 }
 
 // Reflows the list block around [lineStart, lineEnd), writes it into the
-// textbox, and returns the cursor position at the end of the target line
-function reflowBlockAndLocateLineEnd(
+// textbox, and moves the cursor to the end of the target line
+async function reflowBlockAndLocateLineEnd(
   textbox: TextboxElement,
   text: string,
   lineStart: number,
   lineEnd: number,
-): number {
+): Promise<void> {
   const { blockStart, blockEnd } = getBlockRange(text, lineStart, lineEnd);
   const blockText = text.slice(blockStart, blockEnd);
   const reflowed = reflowListMarkers(blockText);
@@ -72,13 +76,10 @@ function reflowBlockAndLocateLineEnd(
     linesBefore.reduce((sum, l) => sum + l.length + 1, 0) + targetLine.length;
   const finalCursorPos = blockStart + relEnd;
 
-  updateTextboxSelection(textbox, blockStart, blockEnd);
-  insertTextboxValue(textbox, reflowed);
+  if (!(await replaceLines(textbox, blockStart, blockEnd, reflowed))) return;
   // Collapse synchronously - a keystroke landing before an async restore
   // would replace the whole selected block instead of just the cursor
   updateTextboxSelection(textbox, finalCursorPos, finalCursorPos);
-
-  return finalCursorPos;
 }
 
 export type ToolbarContextType = {
@@ -120,7 +121,7 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
   const isListActive = (listStyle: ListStyle) => hasListStyle(line, listStyle);
 
   // "line" replaces the whole line(s) the selection spans, not just the selection
-  const insertText = (
+  const insertText = async (
     text: string = "",
     type: "selection" | "line" = "selection",
   ) => {
@@ -138,22 +139,26 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
       const delta = text.length - state.line.length;
       const newLineStart = state.lineStart;
       const newLineEnd = state.lineStart + text.length;
-      start = Math.min(
-        Math.max(state.selectionStart + delta, newLineStart),
-        newLineEnd,
-      );
       end = Math.min(
         Math.max(state.selectionEnd + delta, newLineStart),
         newLineEnd,
       );
+      // Selected lines stay selected, so the same button can undo it
+      start = state.line.includes("\n")
+        ? newLineStart
+        : Math.min(
+            Math.max(state.selectionStart + delta, newLineStart),
+            newLineEnd,
+          );
 
-      updateTextboxSelection(textbox, state.lineStart, state.lineEnd);
+      const { lineStart, lineEnd } = state;
+      if (!(await replaceLines(textbox, lineStart, lineEnd, text))) return;
     } else {
       start = state.selectionStart;
       end = start + text.length;
+      insertTextboxValue(textbox, text);
     }
 
-    insertTextboxValue(textbox, text);
     updateTextboxSelection(textbox, start, end); // sync, to avoid a stale wide selection
     keepDismissed(); // sync too, since a pending update may run before the timeout
 
@@ -180,7 +185,7 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
       const { selection } = getTextboxState(textbox);
       const styledSelection = applyTextStyles(selection, newStyle);
       if (styledSelection === selection) textbox.focus();
-      else insertText(styledSelection);
+      else void insertText(styledSelection);
     } else {
       void replaceSelectedText(textbox, (text) =>
         applyTextStyles(text, newStyle),
@@ -210,14 +215,16 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
     const textbox = textboxRef.current;
     if (!textbox) return;
 
-    const { line } = getTextboxState(textbox);
-    const toggled =
-      listStyle === "checklist"
-        ? cycleChecklist(line)
-        : toggleListStyle(line, listStyle);
-    insertText(toggled, "line");
+    void queueEdit(textbox, async () => {
+      const { line } = getTextboxState(textbox);
+      const toggled =
+        listStyle === "checklist"
+          ? cycleChecklist(line)
+          : toggleListStyle(line, listStyle);
+      await insertText(toggled, "line");
 
-    setLine(toggled);
+      setLine(toggled);
+    });
   };
 
   // Build toolbar config from available tools
@@ -232,7 +239,8 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
   useEffect(() => {
     const handleSelectionChange = () => {
       const textbox = textboxRef.current;
-      if (!textbox) return;
+      // Text that is half replaced would show the wrong style
+      if (!textbox || isEditingText()) return;
 
       // Infer style from selected text or adjacent char if collapsed
       const { selection, adjacentChar, selectionStart, selectionEnd, line } =
@@ -333,66 +341,77 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
       event.preventDefault();
       event.stopPropagation();
 
-      const direction = event.shiftKey ? -1 : 1;
-      const { text, lineStart, lineEnd, selectionStart, selectionEnd } =
-        getTextboxState(textbox);
-      const wasCollapsed = selectionStart === selectionEnd;
+      void queueEdit(textbox, async () => {
+        const direction = event.shiftKey ? -1 : 1;
+        const { text, lineStart, lineEnd, selectionStart, selectionEnd } =
+          getTextboxState(textbox);
+        const wasCollapsed = selectionStart === selectionEnd;
 
-      // Only the target line(s) get (out)indented, but markers are reflowed
-      // across the whole list block so siblings outside the target range
-      // stay correctly sequenced
-      const { blockStart, blockEnd } = getBlockRange(text, lineStart, lineEnd);
-      const blockText = text.slice(blockStart, blockEnd);
-
-      const relStart = lineStart - blockStart;
-      const relEnd = lineEnd - blockStart;
-      const targetText = blockText.slice(relStart, relEnd);
-      const shiftedTarget = targetText
-        .split("\n")
-        .map((l) => shiftLineIndent(l, direction))
-        .join("\n");
-      const newBlockText =
-        blockText.slice(0, relStart) + shiftedTarget + blockText.slice(relEnd);
-      const reflowed = reflowListMarkers(newBlockText);
-
-      updateTextboxSelection(textbox, blockStart, blockEnd);
-      insertTextboxValue(textbox, reflowed);
-
-      const targetLineIndex =
-        blockText.slice(0, relStart).split("\n").length - 1;
-      const targetLineCount = targetText.split("\n").length;
-      const reflowedLines = reflowed.split("\n");
-      const linesBefore = reflowedLines.slice(0, targetLineIndex);
-      const targetLinesReflowed = reflowedLines.slice(
-        targetLineIndex,
-        targetLineIndex + targetLineCount,
-      );
-      const newRelStart = linesBefore.reduce((sum, l) => sum + l.length + 1, 0);
-      const newRelEnd = newRelStart + targetLinesReflowed.join("\n").length;
-
-      const absStart = blockStart + newRelStart;
-      const absEnd = blockStart + newRelEnd;
-
-      // A collapsed cursor stays collapsed at its relative offset; an actual
-      // selection stays selected, so Tab can be pressed again on it
-      let finalStart = absStart;
-      let finalEnd = absEnd;
-      if (wasCollapsed) {
-        const targetDelta =
-          targetLinesReflowed.join("\n").length - targetText.length;
-        const collapsedPos = Math.min(
-          Math.max(selectionStart + targetDelta, absStart),
-          absEnd,
+        // Only the target line(s) get (out)indented, but markers are reflowed
+        // across the whole list block so siblings outside the target range
+        // stay correctly sequenced
+        const { blockStart, blockEnd } = getBlockRange(
+          text,
+          lineStart,
+          lineEnd,
         );
-        finalStart = collapsedPos;
-        finalEnd = collapsedPos;
-      }
+        const blockText = text.slice(blockStart, blockEnd);
 
-      updateTextboxSelection(textbox, finalStart, finalEnd); // sync, to avoid a stale wide selection
-      textbox.focus();
-      keepDismissed();
+        const relStart = lineStart - blockStart;
+        const relEnd = lineEnd - blockStart;
+        const targetText = blockText.slice(relStart, relEnd);
+        const shiftedTarget = targetText
+          .split("\n")
+          .map((l) => shiftLineIndent(l, direction))
+          .join("\n");
+        const newBlockText =
+          blockText.slice(0, relStart) +
+          shiftedTarget +
+          blockText.slice(relEnd);
+        const reflowed = reflowListMarkers(newBlockText);
 
-      setLine(targetLinesReflowed.join("\n"));
+        if (!(await replaceLines(textbox, blockStart, blockEnd, reflowed)))
+          return;
+
+        const targetLineIndex =
+          blockText.slice(0, relStart).split("\n").length - 1;
+        const targetLineCount = targetText.split("\n").length;
+        const reflowedLines = reflowed.split("\n");
+        const linesBefore = reflowedLines.slice(0, targetLineIndex);
+        const targetLinesReflowed = reflowedLines.slice(
+          targetLineIndex,
+          targetLineIndex + targetLineCount,
+        );
+        const newRelStart = linesBefore.reduce(
+          (sum, l) => sum + l.length + 1,
+          0,
+        );
+        const newRelEnd = newRelStart + targetLinesReflowed.join("\n").length;
+
+        const absStart = blockStart + newRelStart;
+        const absEnd = blockStart + newRelEnd;
+
+        // A collapsed cursor stays collapsed at its relative offset; an actual
+        // selection stays selected, so Tab can be pressed again on it
+        let finalStart = absStart;
+        let finalEnd = absEnd;
+        if (wasCollapsed) {
+          const targetDelta =
+            targetLinesReflowed.join("\n").length - targetText.length;
+          const collapsedPos = Math.min(
+            Math.max(selectionStart + targetDelta, absStart),
+            absEnd,
+          );
+          finalStart = collapsedPos;
+          finalEnd = collapsedPos;
+        }
+
+        updateTextboxSelection(textbox, finalStart, finalEnd); // sync, to avoid a stale wide selection
+        textbox.focus();
+        keepDismissed();
+
+        setLine(targetLinesReflowed.join("\n"));
+      });
     };
 
     window.addEventListener("keydown", handleTabKey, { capture: true });
@@ -402,60 +421,54 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
     };
   }, [textboxRef, keepDismissed]);
 
-  // Enter on a list line continues the list, or exits it if the item is empty
+  // Enter or Shift+Enter on a list line continues the list, or exits it if the
+  // item is empty
   useEffect(() => {
     const handleEnterKey = (event: KeyboardEvent) => {
-      if (event.key !== "Enter") return;
-      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
-        return;
+      // While composing, like in Japanese, Enter only confirms the typed text
+      if (event.key !== "Enter" || event.isComposing) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      // Sent by insertLine to add the new line, so let the site handle it
+      if (event.shiftKey && !event.isTrusted) return;
 
       const textbox = textboxRef.current;
       if (!textbox || document.activeElement !== textbox) return;
 
-      const state = getTextboxState(textbox);
-      if (state.selectionStart !== state.selectionEnd) return;
-
-      const continuation = getListContinuation(state.line);
-      if (!continuation) return;
+      const getContinuation = () => {
+        const { line, selectionStart, selectionEnd } = getTextboxState(textbox);
+        return selectionStart === selectionEnd && getListContinuation(line);
+      };
+      // In the middle of an edit, Enter could send a half-changed message
+      if (!isEditingText() && !getContinuation()) return;
 
       event.preventDefault();
       event.stopPropagation();
 
-      if ("empty" in continuation) {
-        // Exit the list: clear the (empty) item's marker, no line break added
-        const { lineStart } = state;
-        updateTextboxSelection(textbox, state.lineStart, state.lineEnd);
-        insertTextboxValue(textbox, "");
-        updateTextboxSelection(textbox, lineStart, lineStart);
+      void queueEdit(textbox, async () => {
+        // Read again, since an edit before this one may have changed the text
+        const continuation = getContinuation();
+        if (!continuation) return;
 
-        setTimeout(() => {
+        if ("empty" in continuation) {
+          // Exit the list: clear the (empty) item's marker, no line break added
+          const { lineStart, lineEnd } = getTextboxState(textbox);
+          if (!(await replaceLines(textbox, lineStart, lineEnd, ""))) return;
           updateTextboxSelection(textbox, lineStart, lineStart);
-          textbox.focus();
-        }, 0);
-        return;
-      }
 
-      const insertPos = state.selectionStart;
-      const insertion = "\n" + continuation.prefix;
+          setTimeout(() => {
+            updateTextboxSelection(textbox, lineStart, lineStart);
+            textbox.focus();
+          }, 0);
+          return;
+        }
 
-      updateTextboxSelection(textbox, insertPos, insertPos);
-      insertTextboxValue(textbox, insertion);
-      updateTextboxSelection(
-        textbox,
-        insertPos + insertion.length,
-        insertPos + insertion.length,
-      ); // sync, to avoid a stale wide selection
+        if (!(await insertLine(textbox, continuation.prefix))) return;
 
-      // Reflow so numbered/lettered siblings after this new line stay sequenced
-      const freshText = getTextboxState(textbox).text;
-      const newCursorPos = insertPos + insertion.length;
-      const newLineStart = freshText.lastIndexOf("\n", newCursorPos - 1) + 1;
-      const newLineEndRaw = freshText.indexOf("\n", newCursorPos);
-      const newLineEnd =
-        newLineEndRaw === -1 ? freshText.length : newLineEndRaw;
-
-      reflowBlockAndLocateLineEnd(textbox, freshText, newLineStart, newLineEnd);
-      textbox.focus();
+        // Reflow so numbered/lettered siblings after this new line stay sequenced
+        const { text, lineStart, lineEnd } = getTextboxState(textbox);
+        await reflowBlockAndLocateLineEnd(textbox, text, lineStart, lineEnd);
+        textbox.focus();
+      });
     };
 
     window.addEventListener("keydown", handleEnterKey, { capture: true });

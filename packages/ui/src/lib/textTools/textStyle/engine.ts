@@ -22,9 +22,14 @@ const CHAR_CODE = {
 // Regex to match a combining mark (accents, diacritics)
 const COMBINING_MARK = /[\u0300-\u036f]/;
 
+const UNDERLINE = String.fromCodePoint(decorationOffsets.underline);
+// Spans a letter and the next one, so the line doesn't drop under letters like g
+const LINKED_UNDERLINE = "\u035f";
+const LINKED_AT_END = /\u035f\p{M}*$/u;
+
 // Regex to match only the marks added by text decorations
 const DECORATION_MARKS = new RegExp(
-  `[${String.fromCodePoint(...Object.values(decorationOffsets))}]`,
+  `[${String.fromCodePoint(...Object.values(decorationOffsets))}${LINKED_UNDERLINE}]`,
   "g",
 );
 
@@ -34,6 +39,31 @@ export type TextStyle = {
   italic: boolean;
   decorations: TextDecoration[];
 };
+
+/**
+ * Links the underlines of each word into one line. The last letter is covered by
+ * the one before it, and a single letter keeps its own.
+ * shortcut: only sees the styled text, so clearing the end of an underlined word
+ * leaves the line reaching into it, pass the text around it if that matters
+ */
+function linkUnderlines(text: string, linksToNext: boolean): string {
+  const letters = text.match(/^\p{M}+|\P{M}\p{M}*/gu) ?? [];
+  const isInWord = (letter?: string) => !!letter && !/^\s/.test(letter);
+
+  return letters
+    .map((letter, i) => {
+      const next = letters[i + 1];
+      let mark = "";
+      if (isInWord(letter)) {
+        if (next ? isInWord(next) : linksToNext) mark = LINKED_UNDERLINE;
+        else if (!isInWord(letters[i - 1])) mark = UNDERLINE;
+      }
+      // Some letters have several, like ones with Hindi vowel signs
+      const [first = "", ...rest] = letter.split(UNDERLINE);
+      return rest.length ? first + mark + rest.join("") : letter;
+    })
+    .join("");
+}
 
 /**
  * Applies given text styles by mapping chars to styled Unicode variants
@@ -55,6 +85,8 @@ export function applyTextStyles(text: string, style: TextStyle): string {
     .map((decoration) => String.fromCodePoint(decorationOffsets[decoration]))
     .join("");
 
+  // Part of a word was selected, and its last letter also underlines the next
+  const linksToNext = LINKED_AT_END.test(text);
   text = stripTextStyles(text);
 
   const result: string[] = [];
@@ -107,7 +139,7 @@ export function applyTextStyles(text: string, style: TextStyle): string {
     );
   }
 
-  return result.join("");
+  return linkUnderlines(result.join(""), linksToNext);
 }
 
 /**
@@ -154,6 +186,7 @@ export function inferTextStyles(text: string): TextStyle {
   }
 
   // Detect any decoration combining marks in the text
+  text = text.replaceAll(LINKED_UNDERLINE, UNDERLINE);
   for (const decoration of textDecorations) {
     if (text.includes(String.fromCodePoint(decorationOffsets[decoration]))) {
       decorations.push(decoration);
