@@ -421,12 +421,15 @@ export function ToolbarProvider({ children, textboxRef }: Props) {
     };
   }, [textboxRef, keepDismissed]);
 
-  // Enter on a list line continues the list, or exits it if the item is empty
+  // Enter or Shift+Enter on a list line continues the list, or exits it if the
+  // item is empty
   useEffect(() => {
     const handleEnterKey = (event: KeyboardEvent) => {
-      if (event.key !== "Enter") return;
-      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
-        return;
+      // While composing, like in Japanese, Enter only confirms the typed text
+      if (event.key !== "Enter" || event.isComposing) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      // Sent by insertLine to add the new line, so let the site handle it
+      if (event.shiftKey && !event.isTrusted) return;
 
       const textbox = textboxRef.current;
       if (!textbox || document.activeElement !== textbox) return;
